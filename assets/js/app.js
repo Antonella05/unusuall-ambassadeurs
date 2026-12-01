@@ -277,7 +277,7 @@
 
   // Les robots des moteurs de recherche doivent lire le vrai titre de la page :
   // on ne touche jamais au titre pour eux.
-  if (/bot|crawl|spider|slurp|bingpreview|lighthouse|headless|facebookexternalhit|linkedin|embedly|preview/i.test(navigator.userAgent || '')) return;
+  if (/bot|crawl|spider|slurp|bingpreview|lighthouse|headless|facebookexternalhit|linkedin|embedly|preview|google-inspectiontool|googleother|google-site-verification|mediapartners-google|apis-google/i.test(navigator.userAgent || '')) return;
 
   var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -418,7 +418,32 @@
     start();
   }
 
+  // Référencement : rien ne touche au titre tant que le visiteur n'a pas vraiment
+  // agi (clic, appui sur l'écran, touche), et que le navigateur le confirme avec
+  // navigator.userActivation. Le mouvement de souris et la molette ne suffisent
+  // pas : au test en direct de la Search Console, l'outil de Google lançait
+  // l'animation quand ils étaient acceptés. Ne pas lancer l'animation au
+  // chargement ni sur « scroll ».
+  var GESTURES = ['pointerup', 'touchend', 'click', 'keydown'];
+  var activated = false;
+
+  function onFirstGesture(event) {
+    if (activated || !event.isTrusted) return;
+    var activation = navigator.userActivation;
+    if (!activation || !activation.hasBeenActive) return;
+    activated = true;
+    GESTURES.forEach(function(type) {
+      window.removeEventListener(type, onFirstGesture, true);
+    });
+    boot();
+  }
+
+  GESTURES.forEach(function(type) {
+    window.addEventListener(type, onFirstGesture, { capture: true, passive: true });
+  });
+
   document.addEventListener('visibilitychange', function() {
+    if (!activated) return;
     if (document.hidden) {
       stop();
       settle();
@@ -426,12 +451,6 @@
       start();
     }
   });
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() { setTimeout(boot, 40); });
-  } else {
-    setTimeout(boot, 40);
-  }
 
   window.UnusuallTabMarquee = { start: start, stop: stop };
 })();
