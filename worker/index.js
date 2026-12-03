@@ -15,7 +15,7 @@
    Les données restent dans Firestore ; ce Worker y accède via l'API REST avec un
    compte de service (secret SERVICE_ACCOUNT_JSON, jamais côté navigateur). */
 import qrcode from 'qrcode-generator';
-import { applicationAck, verifyEmail, passwordReset, decisionApproved, decisionRejected, teamAlert, applicationReminder, sendMail } from './mail.js';
+import { applicationAck, verifyEmail, passwordReset, decisionApproved, decisionRejected, linkUpdated, teamAlert, applicationReminder, sendMail } from './mail.js';
 
 const PROJECT = 'unusuall-ambassadeurs';
 const DOC_ROOT = `projects/${PROJECT}/databases/(default)/documents`;
@@ -804,6 +804,49 @@ async function notifyDecision(fs, env, body, origin) {
   return { ok: true, sent: true };
 }
 
+/* ───────── Nouveau lien : e-mail aux ambassadeurs déjà validés ───────── */
+/* Un Worker gratuit n'a droit qu'à 50 sous-requêtes par appel et chaque envoi en
+   consomme 3 (journal, Resend, emailLog) : on traite donc LINK_BATCH comptes par
+   appel et la page admin relance jusqu'à ce qu'il n'en reste plus. */
+const LINK_BATCH = 10;
+
+/* dryRun : compte seulement. ambassadorUid : un seul compte (essai). Chaque
+   ambassadeur ne reçoit l'e-mail qu'une fois (linkUpdateLog/{uid}, création
+   conditionnelle avant l'envoi), même si l'action est relancée. */
+async function sendLinkUpdates(fs, env, body) {
+  const only = str(body.ambassadorUid);
+  const docs = await fs.query('ambassadors', { where: eq('status', 'approved') });
+  const done = new Set((await fs.query('linkUpdateLog')).map((d) => docId(d.name)));
+  const pending = docs
+    .map((d) => ({ id: docId(d.name), ...decFields(d.fields) }))
+    .filter((a) => a.code && str(a.email) && !done.has(a.id) && (!only || a.id === only));
+  const total = docs.length;
+  if (body.dryRun === true) return { ok: true, dryRun: true, total, alreadySent: done.size, pending: pending.length };
+
+  let sent = 0;
+  let failed = 0;
+  const failures = [];
+  for (const a of pending.slice(0, LINK_BATCH)) {
+    const log = docName(`linkUpdateLog/${a.id}`);
+    try {
+      await fs.commit([{ update: { name: log, fields: encFields({ sentAt: new Date(), to: a.email }) }, currentDocument: { exists: false } }]);
+    } catch (e) {
+      if (isDuplicate(e)) continue;
+      throw e;
+    }
+    try {
+      await sendLogged(fs, env, { type: 'linkUpdate', to: a.email, uid: a.id }, linkUpdated({ nom: a.nom, code: a.code, link: referralUrl(a.code) }));
+      sent++;
+    } catch (e) {
+      console.error('[linkUpdate]', e.message);
+      await fs.commit([{ delete: log }]).catch(() => {});
+      failed++;
+      failures.push(str(a.nom) || a.id);
+    }
+  }
+  return { ok: true, sent, failed, failures, remaining: Math.max(0, pending.length - sent - failed) };
+}
+
 /* ───────── Suppression de compte ───────── */
 const SUBCOLLECTIONS = ['restaurants', 'payments', 'commissions', 'payouts', 'clients'];
 
@@ -833,7 +876,7 @@ async function purgeAccount(fs, uid) {
     (await fs.query(idx, { where: eq('ambassadorUid', uid) })).forEach((d) => rest.push(d.name));
   }
   rest.push(docName(`mailLog/${uid}`), docName(`alertLog/${uid}`), docName(`reminderLog/${uid}`), docName(`verifyLog/${uid}`),
-    docName(`decisionLog/${uid}_approved`), docName(`decisionLog/${uid}_rejected`));
+    docName(`decisionLog/${uid}_approved`), docName(`decisionLog/${uid}_rejected`), docName(`linkUpdateLog/${uid}`));
   for (let i = 0; i < rest.length; i += 400) {
     await fs.commit(rest.slice(i, i + 400).map((name) => ({ delete: name })));
   }
@@ -913,6 +956,7 @@ async function admin(request, env, fs) {
   }
   if (body.action === 'sendReset') return json(await adminSendReset(fs, env, body), 200, cors);
   if (body.action === 'listEmails') return json(await listEmails(fs), 200, cors);
+  if (body.action === 'sendLinkUpdates') return json(await sendLinkUpdates(fs, env, body), 200, cors);
   if (body.action === 'notifyDecision') return json(await notifyDecision(fs, env, body, new URL(request.url).origin), 200, cors);
   return json({ error: 'unknown_action' }, 400, cors);
 }

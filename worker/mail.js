@@ -3,6 +3,7 @@
    passwordReset : choix d'un nouveau mot de passe ;
    applicationAck : accusé de réception de candidature ;
    decisionApproved / decisionRejected : réponse à la candidature ;
+   linkUpdated : nouveau lien envoyé aux ambassadeurs déjà validés ;
    teamAlert : alerte interne à l'équipe (candidature, message des sites) ;
    applicationReminder : relances des comptes sans candidature. */
 
@@ -143,6 +144,45 @@ export function applicationAck({ nom, ville } = {}) {
     `Un coup de pouce en attendant ? Nous voulons des ambassadeurs dans un maximum de villes et de régions${city ? `, pas seulement à ${city}` : ''}. Si vous connaissez quelqu'un ailleurs qui aimerait rejoindre l'aventure, envoyez-lui ce lien :`,
     SITE, '',
     `Partager sur WhatsApp : ${whatsapp}`,
+    ...SIGNATURE
+  ].join('\n');
+  return { subject, html, text };
+}
+
+/* Envoyé une fois aux ambassadeurs déjà validés quand l'adresse de leur lien change. */
+export function linkUpdated({ nom, code, link }) {
+  const hello = helloFor(nom);
+  const subject = 'Votre lien ambassadeur UNUSUALL a changé';
+  const html = layout({
+    subject,
+    preheader: 'Utilisez désormais ce nouveau lien pour partager Epicure. L’ancien fonctionne encore.',
+    pill: 'Lien mis à jour',
+    title: 'Votre nouveau lien ambassadeur',
+    body: `
+        <p style="${P}">${esc(hello)}</p>
+        <p style="${P}">Nous avons simplifié l'adresse de votre lien personnel. Voici le nouveau&nbsp;; c'est lui que nous vous demandons de partager à partir de maintenant.</p>
+
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 22px;background:#eaf5ee;border-radius:16px;">
+          <tr><td style="padding:22px;">
+            <p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#3d5a47;">Votre code ambassadeur</p>
+            <p style="margin:0 0 14px;font-size:28px;font-weight:800;letter-spacing:3px;color:#1a472a;font-family:Consolas,Menlo,monospace;">${esc(code)}</p>
+            <p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#3d5a47;">Votre nouveau lien personnel</p>
+            <p style="margin:0;font-size:14px;word-break:break-all;"><a href="${esc(link)}" style="color:#1a472a;font-weight:600;">${esc(link)}</a></p>
+          </td></tr>
+        </table>
+
+        <p style="${P}"><b>Rien ne change pour vos gains.</b> Votre code reste le même et l'ancien lien continue de fonctionner&nbsp;: les restaurants qui l'ont déjà reçu vous restent attribués.</p>
+        <p style="${P}">Votre QR code a lui aussi été mis à jour. Si vous en avez imprimé ou envoyé un, il marche toujours&nbsp;; pour les prochains, téléchargez la nouvelle version dans votre espace.</p>
+${button(`${SITE}/espace.html`, 'Ouvrir mon espace')}`
+  });
+  const text = [
+    hello, '',
+    "Nous avons simplifié l'adresse de votre lien personnel. Voici le nouveau ; c'est lui que nous vous demandons de partager à partir de maintenant.", '',
+    `Votre code ambassadeur : ${code}`,
+    `Votre nouveau lien personnel : ${link}`, '',
+    "Rien ne change pour vos gains : votre code reste le même et l'ancien lien continue de fonctionner. Les restaurants qui l'ont déjà reçu vous restent attribués.", '',
+    "Votre QR code a aussi été mis à jour. Un QR code déjà imprimé ou envoyé marche toujours ; pour les prochains, téléchargez la nouvelle version dans votre espace :",
+    `${SITE}/espace.html`,
     ...SIGNATURE
   ].join('\n');
   return { subject, html, text };
