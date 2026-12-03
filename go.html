@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Epicure · Ambassadeurs UNUSUALL</title>
+  <meta name="robots" content="noindex">
+  <meta name="description" content="Epicure, le logiciel qui aide les restaurants à ne plus perdre d'argent.">
+  <meta property="og:title" content="Epicure · Le logiciel des restaurants">
+  <meta property="og:description" content="Epicure aide les restaurants à ne plus perdre d'argent. Découvrez-le ici.">
+  <meta property="og:image" content="https://ambassadeurs.unusuall.online/assets/img/icon-192-mark.png">
+  <link rel="icon" href="/assets/img/icon-32-mark.png" type="image/png" sizes="32x32">
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px/1.5 Inter,system-ui,sans-serif;color:#0f3321;background:#f6faf7;text-align:center}
+    a{color:#1a472a;font-weight:600}
+  </style>
+</head>
+<body>
+  <p>Redirection vers Epicure…<br><small><a id="go-link" href="https://app.epicure.unusuall.online">Cliquez ici si rien ne se passe</a></small></p>
+  <script>
+    /* Lien personnel d'un ambassadeur : ambassadeurs.unusuall.online/go.html?a=CODE
+       Le clic est compté par le Worker (/go), qui redirige ensuite vers Epicure.
+       Cette page garde l'adresse publique propre (le Worker reste invisible dans le lien partagé). */
+    (function () {
+      var WORKER = 'https://unusuall-ambassadeurs.antonellatamadaho.workers.dev';
+      var p = new URLSearchParams(location.search);
+      var code = (p.get('a') || p.get('ref') || p.get('amb') || '').trim();
+      var target = WORKER + '/go' + (code ? '?a=' + encodeURIComponent(code) : '');
+      document.getElementById('go-link').href = target;
+      location.replace(target);
+    })();
+  </script>
+  <noscript><p><a href="https://app.epicure.unusuall.online">Ouvrir Epicure</a></p></noscript>
+</body>
+</html>

@@ -76,7 +76,8 @@ const sendVerification = (user) => workerMail('/verify-email', { user })
 const sendReset = (email) => workerMail('/reset-password', { body: { email } })
   .catch((ex) => (tooMany(ex) ? Promise.reject(ex) : sendPasswordResetEmail(auth, email)));
 
-const referralLink = (code) => `${FUNCTIONS_ORIGIN}/go?a=${encodeURIComponent(code || '')}`;
+/* Lien partagé : sur le domaine du programme (go.html redirige vers le Worker, qui compte le clic). */
+const referralLink = (code) => `${location.origin}/go.html?a=${encodeURIComponent(code || '')}`;
 const qrLink = (code) => `${FUNCTIONS_ORIGIN}/qr?a=${encodeURIComponent(code || '')}`;
 
 const ERRORS = {

@@ -238,6 +238,11 @@ function commissionFor(amount, moisIndex, settings) {
   return { montant: Math.round(amount * Number(settings.recurringPct) / 100), taux: Number(settings.recurringPct), type: 'recurring' };
 }
 
+/* Lien personnel partagé : toujours sur le domaine du programme, jamais sur
+   l'adresse technique du Worker (elle contient le nom du compte Cloudflare).
+   go.html redirige vers /go ci-dessous, qui compte le clic. */
+const referralUrl = (code) => `https://ambassadeurs.unusuall.online/go.html?a=${encodeURIComponent(code)}`;
+
 /* ───────── /go : lien personnel ───────── */
 /* Les aperçus de liens (WhatsApp, Facebook, etc.) et le prefetch du navigateur
    déclenchent plusieurs requêtes pour un seul clic humain : on ignore les robots
@@ -280,7 +285,7 @@ async function go(url, fs, request) {
 function qr(url) {
   const code = str(url.searchParams.get('a') || url.searchParams.get('ref') || url.searchParams.get('amb')).toUpperCase();
   if (!/^[A-Z0-9]{4,16}$/.test(code)) return new Response('Code ambassadeur invalide.', { status: 400 });
-  const link = `${url.origin}/go?a=${encodeURIComponent(code)}`;
+  const link = referralUrl(code);
   const q = qrcode(0, 'M');
   q.addData(link);
   q.make();
@@ -774,7 +779,7 @@ async function notifyDecision(fs, env, body, origin) {
   if (a.status === 'approved' && a.code) {
     const s = await getSettings(fs);
     mail = decisionApproved({
-      nom: a.nom, code: a.code, link: `${origin}/go?a=${encodeURIComponent(a.code)}`,
+      nom: a.nom, code: a.code, link: referralUrl(a.code),
       firstPct: s.firstPct, recurringPct: s.recurringPct, paymentDay: s.paymentDay
     });
   } else if (a.status === 'rejected') {
