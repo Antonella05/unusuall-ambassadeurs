@@ -6,6 +6,31 @@ compatibility_date = "2026-11-01"
 [triggers]
 crons = ["0 9,10,11 * * *"]
 
+# Limites de débit par visiteur (Wrangler 4.36 ou plus récent ; période : 10 ou 60 s).
+# /contact et /reset-password
+[[ratelimits]]
+name = "FORM_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+# /search : large, car Epicure peut interroger à chaque frappe.
+[[ratelimits]]
+name = "SEARCH_LIMITER"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+# /directory (annuaire)
+[[ratelimits]]
+name = "DIRECTORY_LIMITER"
+namespace_id = "1003"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
 # Adresses jamais relancées (comptes de test), séparées par des virgules.
 [vars]
 REMINDER_SKIP = "gravi10008@gmail.com,nellatamadaho@gmail.com"

@@ -302,15 +302,71 @@ function qr(url) {
   return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=3600' } });
 }
 
+/* ───────── Limites par visiteur ───────── */
+/* Adresse du visiteur. En IPv6, seul le préfixe /64 compte : une même personne
+   dispose de tout ce bloc et pourrait changer d'adresse à chaque requête. */
+function visitorKey(request) {
+  const ip = (request.headers.get('CF-Connecting-IP') || '').toLowerCase();
+  if (!ip.includes(':') || ip.includes('.')) return ip || 'inconnu';
+  const [head, tail] = ip.split('::');
+  const groups = head.split(':').filter(Boolean);
+  if (tail !== undefined) {
+    const end = tail.split(':').filter(Boolean);
+    groups.push(...Array(Math.max(0, 8 - groups.length - end.length)).fill('0'), ...end);
+  }
+  return groups.slice(0, 4).join(':');
+}
+
+/* Rafales : limite de débit Cloudflare (wrangler.toml), sans lecture ni écriture
+   Firestore. Elle s'applique par centre de données et reste approximative. */
+async function burstOk(limiter, key) {
+  if (!limiter) { console.warn('[limite] liaison absente : voir wrangler.toml'); return true; }
+  return (await limiter.limit({ key })).success;
+}
+
+/* Ajoute 1 au compteur et renvoie sa nouvelle valeur en une seule écriture
+   atomique : des envois simultanés ne peuvent pas passer sous le plafond. */
+async function countUp(fs, path) {
+  const res = await fs.commit([{
+    update: { name: docName(path), fields: {} },
+    updateMask: { fieldPaths: [] },
+    updateTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }]
+  }]);
+  return Number(res.writeResults?.[0]?.transformResults?.[0]?.integerValue);
+}
+const today = () => new Date().toISOString().slice(0, 10);
+/* Plafond quotidien (jour UTC) par visiteur ; l'adresse n'est conservée que hachée. */
+async function underDailyLimit(fs, request, scope, max) {
+  const day = today();
+  const id = await sha256Hex(`${day}:${scope}:${visitorKey(request)}`);
+  return (await countUp(fs, `visitorQuota/${day}_${id}`)) <= max;
+}
+
+/* ───────── Fiches publiques, gardées en mémoire ───────── */
+/* /search et /directory lisaient Firestore à chaque requête (jusqu'à 900 fiches).
+   Une fiche modifiée peut mettre ce délai à apparaître. */
+const PUBLIC_CACHE_MS = 5 * 60 * 1000;
+const publicCache = new Map();
+async function ambassadorsByStatus(fs, status, limit) {
+  const key = `${status}:${limit}`;
+  const hit = publicCache.get(key);
+  if (hit && Date.now() - hit.at < PUBLIC_CACHE_MS) return hit.list;
+  const docs = await fs.query('ambassadors', { where: eq('status', status), limit });
+  const list = docs.map((d) => decFields(d.fields || {}));
+  publicCache.set(key, { at: Date.now(), list });
+  return list;
+}
+const tooManySearches = () => json({ error: 'too_many_requests' }, 429, { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', 'Retry-After': '60' });
+
 /* ───────── /search : recherche publique par nom (pour Epicure) ───────── */
-async function search(url, fs) {
+async function search(url, env, fs, request) {
   const q = norm(url.searchParams.get('q'));
   const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300' };
   if (q.length < 2) return json([], 200, headers);
-  const docs = await fs.query('ambassadors', { where: eq('status', 'approved'), limit: 200 });
+  if (!await burstOk(env.SEARCH_LIMITER, visitorKey(request))) return tooManySearches();
+  const list = await ambassadorsByStatus(fs, 'approved', 200);
   const fq = fold(q);
-  const out = docs
-    .map((d) => decFields(d.fields))
+  const out = list
     /* Ceux qui ont refusé l'annuaire ne sortent que sur leur nom complet exact
        (le client qui les connaît peut toujours les retrouver) ou leur code. */
     .filter((a) => a.code && (a.code === q.toUpperCase() || (a.annuaire !== false
@@ -322,7 +378,7 @@ async function search(url, fs) {
 }
 
 /* ───────── /directory : annuaire public (nom, code ou téléphone) ───────── */
-async function directory(url, fs) {
+async function directory(url, env, fs, request) {
   const raw = str(url.searchParams.get('q'));
   const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=120' };
   const q = fold(raw);
@@ -333,9 +389,9 @@ async function directory(url, fs) {
   if (q.length < 2 && !phoneQuery) return json([], 200, headers);
   const statuses = ['approved', 'suspended', 'removed'];
   const statusOf = { approved: 'actif', suspended: 'suspendu', removed: 'retire' };
-  const docs = (await Promise.all(statuses.map((s) => fs.query('ambassadors', { where: eq('status', s), limit: 300 })))).flat();
-  const out = docs
-    .map((d) => decFields(d.fields || {}))
+  if (!await burstOk(env.DIRECTORY_LIMITER, visitorKey(request))) return tooManySearches();
+  const list = (await Promise.all(statuses.map((s) => ambassadorsByStatus(fs, s, 300)))).flat();
+  const out = list
     .filter((a) => a.code && a.annuaire !== false)
     .filter((a) => {
       if (q.length >= 2 && (fold(a.nom).includes(q) || fold(a.code).includes(q))) return true;
@@ -1062,6 +1118,8 @@ async function verifyEmailRoute(request, env, fs) {
 }
 
 /* Mot de passe oublié : même réponse que le compte existe ou non (pas de fuite). */
+const RESET_DAILY_PER_VISITOR = 10;
+
 async function resetPasswordRoute(request, env, fs) {
   const cors = corsFor(request);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -1070,6 +1128,10 @@ async function resetPasswordRoute(request, env, fs) {
   try { body = await request.json(); } catch { throw httpErr(400, 'invalid-argument', 'Corps JSON invalide.'); }
   const email = str(body.email).toLowerCase().slice(0, 200);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw httpErr(400, 'invalid-argument', 'Adresse e-mail invalide.');
+  /* Par visiteur d'abord : sans cela, une adresse différente à chaque fois contourne la limite. */
+  if (!await burstOk(env.FORM_LIMITER, `reset:${visitorKey(request)}`) || !await underDailyLimit(fs, request, 'reset', RESET_DAILY_PER_VISITOR)) {
+    throw httpErr(429, 'too-many-requests', 'Trop de demandes depuis cette connexion. Réessayez plus tard.');
+  }
   await throttle(fs, `resetLog/${await sha256Hex(email)}`, 'lastAt');
   const link = await fs.oobLink('PASSWORD_RESET', email);
   if (link) await sendLogged(fs, env, { type: 'reset', to: email }, passwordReset({ link }));
@@ -1085,7 +1147,21 @@ const CONTACT_SOURCES = {
 };
 /* Le quota d'envoi est partagé avec les e-mails de compte : on plafonne les messages publics. */
 const CONTACT_DAILY_MAX = 30;
+/* Part d'un seul visiteur, pour qu'il n'épuise pas le plafond commun. */
+const CONTACT_DAILY_PER_VISITOR = 5;
 const CONTACT_MIN_MS = 2500;
+
+/* Cloudflare Turnstile : exigé seulement si le secret TURNSTILE_SECRET est défini
+   (à activer après la mise en ligne du widget sur unusuall.online). */
+async function turnstileOk(env, request, token) {
+  if (!token || token.length > 2048) return false;
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, ...(ip ? { remoteip: ip } : {}) })
+  });
+  return (await res.json()).success === true;
+}
 
 /* Chaque message est enregistré (contactMessages) avant l'envoi de l'alerte.
    Aucun e-mail n'est envoyé à l'adresse saisie : un robot ne peut pas se servir
@@ -1124,21 +1200,25 @@ async function contactRoute(request, env, fs) {
     return reply({ error: 'invalid_fields' }, 400);
   }
 
-  const day = new Date().toISOString().slice(0, 10);
-  const count = Number((await fs.data(`contactQuota/${day}`))?.count) || 0;
-  if (count >= CONTACT_DAILY_MAX) return reply({ error: 'daily_limit' }, 429);
-  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const visitor = visitorKey(request);
+  if (!await burstOk(env.FORM_LIMITER, `contact:${visitor}`)) return reply({ error: 'too_many_requests' }, 429);
+  if (env.TURNSTILE_SECRET && !await turnstileOk(env, request, str(body['cf-turnstile-response']))) {
+    return reply({ error: 'captcha_failed' }, 403);
+  }
   try {
-    if (ip) await throttle(fs, `contactLog/${await sha256Hex(`ip:${ip}`)}`, 'lastAt', 30);
+    await throttle(fs, `contactLog/${await sha256Hex(`ip:${visitor}`)}`, 'lastAt', 30);
     await throttle(fs, `contactLog/${await sha256Hex(`${source}:${data.email}`)}`, 'lastAt', 60);
   } catch (e) {
     if (e.status === 429) return reply({ error: 'too_many_requests' }, 429);
     throw e;
   }
+  /* Le plafond du visiteur passe avant le plafond commun : ses envois refusés ne
+     consomment pas la part des autres. */
+  if (!await underDailyLimit(fs, request, 'contact', CONTACT_DAILY_PER_VISITOR)) return reply({ error: 'daily_limit' }, 429);
+  if (!(await countUp(fs, `contactQuota/${today()}`) <= CONTACT_DAILY_MAX)) return reply({ error: 'daily_limit' }, 429);
 
   await fs.commit([
-    { update: { name: docName(`contactMessages/${crypto.randomUUID()}`), fields: encFields({ ...data, createdAt: new Date() }) }, currentDocument: { exists: false } },
-    { update: { name: docName(`contactQuota/${day}`), fields: encFields({ count: count + 1 }) } }
+    { update: { name: docName(`contactMessages/${crypto.randomUUID()}`), fields: encFields({ ...data, createdAt: new Date() }) }, currentDocument: { exists: false } }
   ]);
   const mail = teamAlert({
     subject: oneLine(`[UNUSUALL] ${kind.label} : ${data.name || data.email}`),
@@ -1237,8 +1317,8 @@ export default {
       const fs = new Firestore(env);
       if (url.pathname === '/go') return await go(url, fs, request);
       if (url.pathname === '/qr') return qr(url);
-      if (url.pathname === '/search') return await search(url, fs);
-      if (url.pathname === '/directory') return await directory(url, fs);
+      if (url.pathname === '/search') return await search(url, env, fs, request);
+      if (url.pathname === '/directory') return await directory(url, env, fs, request);
       if (url.pathname === '/webhook') return await webhook(request, env, fs);
       if (url.pathname === '/admin') return await admin(request, env, fs);
       if (url.pathname === '/apply-ack') return await applyAck(request, env, fs);
@@ -1249,7 +1329,11 @@ export default {
       if (url.pathname === '/') return json({ ok: true, service: 'unusuall-ambassadeurs' });
       return json({ error: 'not_found' }, 404);
     } catch (err) {
-      return json({ error: err.message || 'internal', code: err.code || 'internal' }, err.status || 500, cors);
+      /* Seuls les messages httpErr sont écrits pour l'utilisateur. Le détail des
+         autres pannes (Firestore, OAuth, Resend…) reste dans les journaux. */
+      if (err.status) return json({ error: err.message, code: err.code }, err.status, cors);
+      console.error(`[${url.pathname}]`, err.message);
+      return json({ error: 'Erreur interne. Réessayez dans un instant.', code: 'internal' }, 500, cors);
     }
   }
 };

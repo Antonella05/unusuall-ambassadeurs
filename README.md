@@ -34,7 +34,11 @@ node scripts/build-pages.mjs
 
 Les candidatures sont enregistrées dans Firestore (voir « Comptes »). Le Worker envoie ensuite, via Resend, une alerte à l'équipe (`contactunusuall@gmail.com`, modifiable avec la variable `TEAM_EMAIL`) et l'accusé de réception au candidat.
 
-Les formulaires de unusuall.online (contact, studio, bêta OMI, liste SOFIA) passent par la route `/contact` : message enregistré dans Firestore (`contactMessages`), puis alerte à la même adresse ; « Répondre » écrit à l'expéditeur. Protections contre les robots : origine du site et envoi JSON exigés, champ piège, délai minimal, un envoi par minute et par adresse, 30 messages par jour au total (le quota Resend est partagé avec les e-mails de compte). Aucun e-mail n'est envoyé à l'adresse saisie.
+Les formulaires de unusuall.online (contact, studio, bêta OMI, liste SOFIA) passent par la route `/contact` : message enregistré dans Firestore (`contactMessages`), puis alerte à la même adresse ; « Répondre » écrit à l'expéditeur. Protections contre les robots : origine du site et envoi JSON exigés, champ piège, délai minimal, un envoi par minute et par adresse, 5 messages par jour et par visiteur, 30 messages par jour au total (le quota Resend est partagé avec les e-mails de compte). Aucun e-mail n'est envoyé à l'adresse saisie.
+
+**Autres limites par visiteur** : « mot de passe oublié » 10 demandes par jour ; rafales limitées par Cloudflare (`[[ratelimits]]` dans `worker/wrangler.toml`) sur `/contact`, `/reset-password`, `/search` et `/directory`. `/search` et `/directory` gardent les fiches en mémoire 5 minutes : une validation ou une suspension peut mettre ce délai à apparaître. Les compteurs quotidiens sont dans `visitorQuota` et `contactQuota` (jour UTC ; les anciens documents peuvent être supprimés).
+
+**Turnstile (facultatif, contre les robots répartis sur plusieurs adresses)** : créer un widget dans Cloudflare → Turnstile pour `unusuall.online`, l'ajouter d'abord aux 4 formulaires du site (et autoriser `https://challenges.cloudflare.com` dans la CSP de son `.htaccess`), puis seulement définir le secret : `npx wrangler secret put TURNSTILE_SECRET`. Tant que ce secret n'existe pas, le Worker n'exige rien.
 
 ## Relances
 
