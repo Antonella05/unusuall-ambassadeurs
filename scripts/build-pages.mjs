@@ -357,8 +357,8 @@ PAGES.push({
             ${PERK('<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>', 'Formation offerte', 'Vente et marketing, avec attestation.')}
             ${PERK('<path d="M20 7H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>', "Priorité d'embauche", 'Les meilleurs sont recrutés en premier.', true)}
             ${PERK('<circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 8 5-3 5 3-1.5-8"/>', 'Titre officiel', '« Ambassadeur UNUSUALL » sur votre CV.')}
-            ${PERK('<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>', 'Kit complet', 'Visuels, vidéos et argumentaire prêts.')}
-            ${PERK('<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>', 'Produits offerts', 'Pour faire vos démonstrations.')}
+            ${PERK('<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/>', 'Kit complet', 'Visuels et argumentaire prêts.')}
+            ${PERK('<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>', 'Vidéos de démonstration', 'Bientôt disponibles.')}
             ${PERK('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 'Liberté totale', 'Vos horaires, votre zone.')}
           </ul>
 
