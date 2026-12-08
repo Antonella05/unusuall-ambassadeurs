@@ -667,7 +667,8 @@ if (PAGE === 'admin') {
   }
 
   function renderMain(tab) {
-    const tabs = [['overview', 'Vue d’ensemble'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['recap', 'Récapitulatif'], ['emails', 'E-mails envoyés'], ['settings', 'Réglages']];
+    const finished = people.filter((p) => trainingDone(p.formation) === 5).length;
+    const tabs = [['overview', 'Vue d’ensemble'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['training', `Formation${finished ? ` <span>${finished}</span>` : ''}`], ['recap', 'Récapitulatif'], ['emails', 'E-mails envoyés'], ['settings', 'Réglages']];
     root.innerHTML = `
       <div class="amb-tabs amb-main-tabs" role="tablist">
         ${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}
@@ -678,6 +679,7 @@ if (PAGE === 'admin') {
     if (tab === 'overview') renderOverview(pane);
     else if (tab === 'candidates') renderCandidates(pane, 'pending');
     else if (tab === 'links') renderLinks(pane);
+    else if (tab === 'training') renderTraining(pane);
     else if (tab === 'recap') renderRecap(pane);
     else if (tab === 'emails') renderEmails(pane);
     else renderSettings(pane);
@@ -1125,6 +1127,57 @@ if (PAGE === 'admin') {
       </table></div>` : '<p class="amb-empty">Aucun ambassadeur validé pour le moment.</p>';
       $$('[data-copy]', pane).forEach((b) => b.addEventListener('click', () => copyBtn(b, b.dataset.copy, 'Copié')));
     } catch (ex) { pane.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
+  }
+
+  /* ── Formation : qui a terminé (pour envoyer les attestations par e-mail) ── */
+  function renderTraining(pane) {
+    const byName = (x, y) => String(x.nom || '').localeCompare(String(y.nom || ''), 'fr');
+    const finished = people.filter((p) => trainingDone(p.formation) === 5).sort(byName);
+    const others = people.filter((p) => p.status === 'approved' && trainingDone(p.formation) < 5)
+      .sort((x, y) => (trainingDone(y.formation) - trainingDone(x.formation)) || byName(x, y));
+    const mails = finished.map((p) => p.email).filter(Boolean);
+    const table = (list) => `<div class="amb-table"><table>
+      <thead><tr><th scope="col">Ambassadeur</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Ville</th><th scope="col">Modules</th></tr></thead>
+      <tbody>${list.map((p) => `<tr>
+        <th scope="row">${esc(p.nom)}${p.status === 'approved' ? '' : ` <small>(${esc(STATE_LABEL[p.status] || p.status)})</small>`}</th>
+        <td>${esc(p.email || '—')}</td><td>${esc(p.whatsapp || '—')}</td><td>${esc(cityLabel(p.ville))}</td><td>${trainingDone(p.formation)}/5</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+
+    pane.innerHTML = `
+      <h2 class="amb-h2">Formation terminée (${finished.length})</h2>
+      <div class="amb-toolbar">
+        <button type="button" class="btn btn--primary" id="t-copy" ${mails.length ? '' : 'disabled'}>Copier les e-mails</button>
+        <button type="button" class="btn btn--ghost" id="t-export" ${finished.length ? '' : 'disabled'}>Exporter (CSV)</button>
+        <button type="button" class="btn btn--ghost" id="t-refresh">Actualiser</button>
+      </div>
+      ${finished.length ? `${table(finished)}
+        <p class="amb-hint">Ces ambassadeurs ont réussi les 5 modules. Le site leur annonce une attestation par e-mail, mais ne l’envoie pas : c’est à vous de le faire.</p>`
+    : '<p class="amb-empty">Personne n’a encore terminé les 5 modules.</p>'}
+      <h2 class="amb-h2">Pas encore terminée (${others.length})</h2>
+      ${others.length ? table(others) : '<p class="amb-empty">Aucun ambassadeur actif en attente.</p>'}`;
+
+    $('#t-copy', pane).addEventListener('click', (e) => copyBtn(e.currentTarget, mails.join(', '), 'Copié'));
+    $('#t-export', pane).addEventListener('click', () => exportTraining(finished));
+    $('#t-refresh', pane).addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const snap = await getDocs(collection(db, 'ambassadors'));
+        people = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
+        renderMain('training');
+      } catch (ex) { pane.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
+    });
+  }
+
+  function exportTraining(list) {
+    const lines = [['Nom', 'E-mail', 'WhatsApp', 'Ville', 'Code'].map(csvCell).join(';')];
+    for (const p of list) lines.push([p.nom, p.email, p.whatsapp, cityLabel(p.ville), p.code || ''].map(csvCell).join(';'));
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `formation-terminee-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
   }
 
   /* ── Récapitulatif mensuel ── */

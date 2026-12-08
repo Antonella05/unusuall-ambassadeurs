@@ -305,7 +305,7 @@ export function mountTraining(host, { scores = {}, save }) {
     ring.querySelector('b').textContent = `${done}/${MODULES.length}`;
     $('.amb-learn__txt strong').textContent = i < 0 ? 'Bravo, formation réussie !' : done ? `Continuez : ${MODULES[i].title}` : 'Apprenez à convaincre un restaurant';
     $('.amb-learn__txt span').textContent = i < 0
-      ? 'UNUSUALL vous remettra votre attestation de suivi de formation.'
+      ? 'Vous allez recevoir votre attestation de suivi de formation par e-mail.'
       : done ? `Module ${i + 1} · ${MODULES[i].minutes} min` : `${MODULES.length} modules courts · environ ${MINUTES} min en tout`;
     $('.amb-learn__go').textContent = i < 0 ? 'Revoir les modules' : done ? 'Continuer' : 'Commencer';
 
@@ -317,7 +317,7 @@ export function mountTraining(host, { scores = {}, save }) {
         <span class="amb-tile__txt"><small>Module ${k + 1} · ${m.minutes} min</small><b>${m.title}</b><em>${m.goal}</em></span>
         <span class="amb-tile__state">${ok ? `${score(best, m)}/3` : k === i ? 'À suivre' : svg('arrow')}</span>
       </button></li>`;
-    }).join('') + `<li class="${i < 0 ? 'amb-goal is-passed' : 'amb-goal'}"><i>${svg('award')}</i><span><b>Votre attestation</b><em>${i < 0 ? 'Vous y avez droit.' : 'Après les 5 modules réussis.'}</em></span></li>`;
+    }).join('') + `<li class="${i < 0 ? 'amb-goal is-passed' : 'amb-goal'}"><i>${svg('award')}</i><span><b>Votre attestation</b><em>${i < 0 ? 'Vous allez la recevoir par e-mail.' : 'Après les 5 modules réussis.'}</em></span></li>`;
   }
 
   /* Lecteur : écrans de la fiche, puis une question par écran, puis le résultat. */
@@ -375,7 +375,7 @@ export function mountTraining(host, { scores = {}, save }) {
       <span class="amb-result__medal">${svg(won ? 'award' : 'book')}</span>
       <strong>${good}/${m.quiz.length}</strong>
       <h3>${!won ? 'Encore un petit effort' : last ? 'Formation réussie !' : 'Module réussi !'}</h3>
-      <p>${!won ? `Il faut ${PASS} bonnes réponses sur ${m.quiz.length}. Relisez les écrans, puis refaites le quiz.` :last ? 'Vous avez réussi les 5 modules. UNUSUALL vous remettra votre attestation de suivi de formation.' : 'Un pas de plus vers votre attestation.'}</p>
+      <p>${!won ? `Il faut ${PASS} bonnes réponses sur ${m.quiz.length}. Relisez les écrans, puis refaites le quiz.` :last ? 'Vous avez réussi les 5 modules. Vous allez recevoir votre attestation de suivi de formation par e-mail.' : 'Un pas de plus vers votre attestation.'}</p>
       ${won && good < m.quiz.length ? `<ul class="amb-fix">${m.quiz.map((q, n) => (answers[n] === q.answer ? '' : `<li><span>${q.q}</span><b>${q.options[q.answer]}</b></li>`)).join('')}</ul>` : ''}
       ${failed ? '<p class="amb-warn" role="alert">Votre résultat n’a pas pu être enregistré. Vérifiez votre connexion.</p><button type="button" class="btn btn--ghost" data-save>Réessayer l’enregistrement</button>' : ''}
       <button type="button" class="amb-link-btn" data-again>${won ? 'Revoir ce module' : 'Relire les écrans'}</button>
