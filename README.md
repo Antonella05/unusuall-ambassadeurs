@@ -59,6 +59,12 @@ Projet Firebase : `unusuall-ambassadeurs` (formule gratuite Spark), base Firesto
 - `assets/js/account.js` : tout le code des comptes. Firebase n'est chargé que sur ces trois pages.
 - `firestore.rules` : règles de sécurité, à recopier dans la console (Firestore → Règles → Publier) après toute modification.
 
-Calcul des gains : 30 % du 1er mois payé, puis 10 % de chaque mois payé suivant, plafonné à 10 mois (le 2e mois est offert au client).
+Calcul des gains, par restaurant et sans limite de durée tant que le client paie :
+
+- 30 % du 1er mois, puis de nouveau à chaque anniversaire (13e, 25e mois…) ;
+- 10 % de chaque autre mois payé ;
+- rien sur le 2e mois, offert au client à son inscription uniquement.
+
+Ces valeurs se changent dans `admin.html`, onglet « Réglages » (elles s'appliquent aux prochains paiements). La page Gains, le règlement et le simulateur ne suivent pas ce réglage : les modifier aussi.
 
 **Donner l'accès administrateur** : créer un compte sur la plateforme, puis dans la console Firebase → Firestore → créer la collection `admins` avec un document dont l'identifiant est l'UID du compte (visible dans Authentication → Utilisateurs). Aucun champ n'est nécessaire.
