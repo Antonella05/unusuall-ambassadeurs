@@ -1089,39 +1089,6 @@ if (PAGE === 'admin') {
     } catch (ex) { box.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
   }
 
-  /* ── Envoi du nouveau lien aux ambassadeurs validés (par lots, voir le Worker) ── */
-  async function linkUpdateBox(pane) {
-    const btn = $('#lu-btn', pane);
-    const msg = $('#lu-msg', pane);
-    if (!btn) return;
-    try {
-      const { pending, alreadySent } = await adminCall('sendLinkUpdates', { dryRun: true });
-      msg.textContent = alreadySent ? `${alreadySent} déjà envoyé(s).` : '';
-      if (!pending) { btn.textContent = 'Tout le monde a reçu le nouveau lien'; return; }
-      btn.textContent = `Envoyer le nouveau lien à ${pending} ambassadeur${pending > 1 ? 's' : ''}`;
-      btn.disabled = false;
-      btn.addEventListener('click', async () => {
-        if (!confirm(`Envoyer un e-mail avec le nouveau lien à ${pending} ambassadeur${pending > 1 ? 's' : ''} ? Cette action ne peut pas être annulée.`)) return;
-        btn.disabled = true;
-        let sent = 0;
-        let failed = [];
-        try {
-          for (;;) {
-            const r = await adminCall('sendLinkUpdates', {});
-            sent += r.sent;
-            failed = failed.concat(r.failures || []);
-            msg.textContent = `${sent} envoyé(s)…`;
-            if (!r.remaining || !r.sent) break; /* fini, ou rien ne part : on s'arrête */
-          }
-          msg.textContent = `${sent} envoyé(s).` + (failed.length ? ` Échec pour : ${failed.join(', ')}. Relancez pour réessayer.` : '');
-        } catch (ex) {
-          msg.textContent = `Arrêté après ${sent} envoi(s) : ${errText(ex)} Relancez pour continuer.`;
-        }
-        renderLinks(pane);
-      });
-    } catch (ex) { btn.textContent = 'Indisponible'; msg.textContent = errText(ex); }
-  }
-
   /* ── Suivi des liens ── */
   async function renderLinks(pane) {
     pane.innerHTML = '<p class="amb-empty">Chargement…</p>';
@@ -1129,19 +1096,14 @@ if (PAGE === 'admin') {
     try {
       const snap = await getDocs(collectionGroup(db, 'restaurants'));
       const rests = snap.docs.map((d) => d.data());
-      pane.innerHTML = `<div class="amb-hint" id="lu-box" style="margin:0 0 16px">
-        <p style="margin:0 0 8px"><b>Nouveau lien :</b> envoie à chaque ambassadeur validé un e-mail avec son nouveau lien (une seule fois par personne, même si vous relancez).</p>
-        <button type="button" class="btn btn--ghost" id="lu-btn" disabled>Vérification…</button>
-        <span id="lu-msg" style="margin-left:10px"></span>
-      </div>` + (approved.length ? `<div class="amb-table"><table>
+      pane.innerHTML = approved.length ? `<div class="amb-table"><table>
         <thead><tr><th scope="col">Ambassadeur</th><th scope="col">Code</th><th scope="col">Lien</th><th scope="col">Clics</th><th scope="col">Inscrits</th><th scope="col">Abonnés</th></tr></thead>
         <tbody>${approved.map((p) => {
           const mine = rests.filter((r) => r.ambassadeurUid === p.id);
           return `<tr><th scope="row">${esc(p.nom)}</th><td>${esc(p.code)}</td><td><button type="button" class="amb-copy" data-copy="${esc(referralLink(p.code))}">Copier</button></td><td>${Number(p.clicks) || 0}</td><td>${mine.filter((r) => r.statut !== 'resilie').length}</td><td>${mine.filter((r) => r.statut === 'abonne').length}</td></tr>`;
         }).join('')}</tbody>
-      </table></div>` : '<p class="amb-empty">Aucun ambassadeur validé pour le moment.</p>');
+      </table></div>` : '<p class="amb-empty">Aucun ambassadeur validé pour le moment.</p>';
       $$('[data-copy]', pane).forEach((b) => b.addEventListener('click', () => copyBtn(b, b.dataset.copy, 'Copié')));
-      linkUpdateBox(pane);
     } catch (ex) { pane.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
   }
 
