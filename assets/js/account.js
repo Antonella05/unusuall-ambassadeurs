@@ -570,7 +570,7 @@ if (PAGE === 'space') {
 
       <section class="amb-block amb-kit">
         <h2>Votre kit</h2>
-        <p>Votre lien et votre QR code sont en haut de page. Visuels, argumentaire et vidéos vous sont envoyés par WhatsApp après la formation. Pour présenter Epicure, appuyez-vous aussi sur sa page officielle.</p>
+        <p>Votre lien et votre QR code sont en haut de page. Visuels et argumentaire vous sont envoyés par WhatsApp après la formation. Les vidéos de démonstration arrivent bientôt. Pour présenter Epicure, appuyez-vous aussi sur sa page officielle.</p>
         <div class="pg-cta">
           <a class="btn btn--ghost" href="${esc(DEFAULT_SETTINGS.epicureUrl)}" target="_blank" rel="noopener">Page Epicure ↗</a>
           <a class="btn btn--ghost" href="gains.html">Rappel des gains</a>
