@@ -218,7 +218,7 @@ export function decisionApproved({ nom, code, link, firstPct = 30, recurringPct 
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 ${step(1, 'Partagez votre lien ou votre QR code aux restaurants autour de vous.')}
 ${step(2, 'Le restaurant s\'inscrit sur Epicure avec votre lien&nbsp;: il vous est attribué automatiquement.')}
-${step(3, `Vous touchez <b>${firstPct}&nbsp;%</b> de son 1er mois payé, puis <b>${recurringPct}&nbsp;%</b> de chaque mois suivant, versés le ${paymentDay} de chaque mois sur Mobile Money.`)}
+${step(3, `Vous touchez <b>${firstPct}&nbsp;%</b> de son 1er mois payé, puis <b>${recurringPct}&nbsp;%</b> de chaque mois suivant jusqu'au 12e, versés le ${paymentDay} de chaque mois sur Mobile Money.`)}
         </table>
 
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 22px;background:#fff8e6;border:1px solid #f0d98a;border-radius:16px;">
@@ -238,7 +238,7 @@ ${button(`${SITE}/espace.html`, 'Ouvrir mon espace')}
     'Comment ça marche :',
     '1. Partagez votre lien ou votre QR code aux restaurants autour de vous.',
     "2. Le restaurant s'inscrit sur Epicure avec votre lien : il vous est attribué automatiquement.",
-    `3. Vous touchez ${firstPct} % de son 1er mois payé, puis ${recurringPct} % de chaque mois suivant, versés le ${paymentDay} de chaque mois sur Mobile Money.`, '',
+    `3. Vous touchez ${firstPct} % de son 1er mois payé, puis ${recurringPct} % de chaque mois suivant jusqu'au 12e, versés le ${paymentDay} de chaque mois sur Mobile Money.`, '',
     `Dernière étape : vous devez rejoindre le groupe WhatsApp des ambassadeurs : ${WHATSAPP_GROUP}`, '',
     `Votre espace (QR code, restaurants, gains) : ${SITE}/espace.html`,
     `Les règles du programme : ${SITE}/reglement.html`,

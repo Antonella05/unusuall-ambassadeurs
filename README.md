@@ -59,11 +59,9 @@ Projet Firebase : `unusuall-ambassadeurs` (formule gratuite Spark), base Firesto
 - `assets/js/account.js` : tout le code des comptes. Firebase n'est chargé que sur ces trois pages.
 - `firestore.rules` : règles de sécurité, à recopier dans la console (Firestore → Règles → Publier) après toute modification.
 
-Calcul des gains, par restaurant et sans limite de durée tant que le client paie :
+Gains annoncés (site, règlement, e-mail de bienvenue) : la 1re année de chaque restaurant, soit 30 % du 1er mois puis 10 % de chaque mois payé jusqu'au 12e ; rien sur le 2e mois, offert au client à son inscription.
 
-- 30 % du 1er mois, puis de nouveau à chaque anniversaire (13e, 25e mois…) ;
-- 10 % de chaque autre mois payé ;
-- rien sur le 2e mois, offert au client à son inscription uniquement.
+**Le calcul du serveur n'est pas limité à un an** : au-delà du 12e mois, il crée encore des commissions (30 % à chaque anniversaire — 13e, 25e mois… —, 10 % les autres mois). Choix du 8 décembre 2026 : seuls les textes ont changé.
 
 Ces valeurs se changent dans `admin.html`, onglet « Réglages » (elles s'appliquent aux prochains paiements). La page Gains, le règlement et le simulateur ne suivent pas ce réglage : les modifier aussi.
 
