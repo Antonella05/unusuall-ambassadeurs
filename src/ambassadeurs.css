@@ -818,12 +818,8 @@
 .amb-flow span { font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
 .amb-bubble { display: block; margin-top: 4px; padding: 11px 14px; border-radius: 4px 16px 16px 16px; font-size: 14px; line-height: 1.5; color: #fff; background: #1a472a; quotes: "« " " »"; }
 
-.amb-player .amb-bubble .brand-gradient { background: none; color: inherit; -webkit-text-fill-color: currentColor; }
+.amb-player .amb-bubble .brand-gradient, .amb-player .amb-flip p .brand-gradient { background: none; color: inherit; -webkit-text-fill-color: currentColor; }
 
-.amb-tools { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.amb-tools li { display: grid; justify-items: center; gap: 8px; padding: 18px 8px; border-radius: 16px; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.3; background: var(--surface-2); border: 0.5px solid var(--border); }
-.amb-training .amb-tools svg { width: 28px; height: 28px; color: var(--pine); }
-[data-theme="dark"] .amb-training .amb-tools svg { color: var(--pine-bright); }
 
 .amb-prices { display: grid; gap: 10px; }
 .amb-prices li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 12px; padding: 14px 16px; border-radius: 16px; background: var(--surface-2); border: 0.5px solid var(--border); }
