@@ -265,7 +265,7 @@
 
 /* ───────── Lien personnel + QR code (espace ambassadeur) ───────── */
 .amb-share { align-items: flex-start; }
-.amb-share > div:first-child { min-width: 0; flex: 1; }
+.amb-share > div:first-child { min-width: 0; flex: 1 1 260px; }
 .amb-link-url { display: block; margin-top: 2px; padding: 7px 10px; border-radius: 9px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5; color: rgba(232, 245, 236, .9); background: rgba(255, 255, 255, .08); border: 0.5px solid rgba(255, 255, 255, .16); overflow-wrap: anywhere; }
 .amb-share__acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .amb-share .btn--ghost { color: #e8f5ec; border-color: rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .06); }
@@ -732,3 +732,50 @@
 .amb-delete p { margin: 0 0 12px; font-size: 14px; line-height: 1.5; text-align: left; font-family: inherit; color: var(--text-secondary); }
 .amb-delete .pg-cta { margin-top: 16px; }
 .amb-danger-btn { background: #b3261e; border-color: #b3261e; color: #fff; }
+
+/* Formation : modules et quiz dans « Mon espace » */
+.amb-progress { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.amb-progress progress { flex: 1; height: 10px; border: 0.5px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--surface); accent-color: var(--pine-bright); }
+.amb-progress progress::-webkit-progress-bar { background: var(--surface); }
+.amb-progress progress::-webkit-progress-value { background: var(--pine-bright); }
+.amb-progress progress::-moz-progress-bar { background: var(--pine-bright); }
+.amb-progress__count { font-size: 13px; white-space: nowrap; color: var(--text-primary); }
+.amb-module { margin-bottom: 8px; border-radius: 16px; background: var(--surface-2); border: 0.5px solid var(--border); }
+.amb-module.is-passed { border-color: var(--pine-bright); }
+.amb-module summary { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; list-style: none; color: var(--text-primary); }
+.amb-module summary::-webkit-details-marker { display: none; }
+.amb-module__n { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; font-weight: 800; color: #fff; background: var(--pine); }
+[data-theme="dark"] .amb-module__n { color: var(--pine-900); }
+.amb-module__title { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14.5px; font-weight: 700; line-height: 1.3; }
+.amb-module__title small { font-size: 12px; font-weight: 500; color: var(--text-tertiary); }
+.amb-module__state { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--text-secondary); background: var(--surface); }
+.amb-module.is-passed .amb-module__state { color: var(--text-primary); background: rgba(82, 183, 136, .2); }
+.amb-lesson, .amb-quiz { padding: 0 14px 16px; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+.amb-lesson h4, .amb-quiz h4 { margin: 18px 0 8px; font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.amb-lesson p { margin: 0 0 10px; }
+.amb-lesson b { color: var(--text-primary); }
+.amb-lesson a { color: var(--pine); text-decoration: underline; }
+[data-theme="dark"] .amb-lesson a { color: var(--pine-bright); }
+.amb-lesson ul, .amb-lesson ol { margin: 0 0 12px; padding-left: 20px; }
+.amb-lesson ul { list-style: disc; }
+.amb-lesson ol { list-style: decimal; }
+.amb-lesson li { margin-bottom: 6px; }
+.amb-lesson__intro { padding: 12px 14px; border-radius: 12px; font-weight: 600; color: var(--text-primary); background: rgba(82, 183, 136, .12); }
+.amb-lesson__table { overflow-x: auto; margin: 0 0 12px; border-radius: 12px; border: 0.5px solid var(--border); background: var(--bg); }
+.amb-lesson__table table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.45; }
+.amb-lesson__table th, .amb-lesson__table td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 0.5px solid var(--border); color: var(--text-primary); }
+.amb-lesson__table thead th { font-size: 11.5px; font-weight: 600; color: var(--text-tertiary); background: var(--surface); }
+.amb-lesson__table tbody tr:last-child > * { border-bottom: 0; }
+.amb-quiz { border-top: 0.5px solid var(--border); }
+.amb-quiz fieldset { display: grid; gap: 8px; min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.amb-quiz legend { margin-bottom: 8px; padding: 0; font-weight: 600; color: var(--text-primary); }
+.amb-quiz .amb-choice { margin: 0; color: var(--text-primary); }
+.amb-quiz__fb { margin: 0; font-size: 13px; font-weight: 600; }
+.amb-quiz__fb.is-ok { color: var(--pine); }
+[data-theme="dark"] .amb-quiz__fb.is-ok { color: var(--pine-bright); }
+.amb-quiz__fb.is-ko { color: #b3261e; }
+[data-theme="dark"] .amb-quiz__fb.is-ko { color: #ff8a80; }
+.amb-quiz__result { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; font-weight: 700; color: var(--text-primary); background: var(--surface); border: 0.5px solid var(--border); }
+.amb-quiz__result.is-ok { background: rgba(82, 183, 136, .16); border-color: var(--pine-bright); }
+.amb-quiz__result.is-ko, .amb-quiz__result.is-warn { background: rgba(233, 163, 25, .14); border-color: var(--accent); }
+.amb-training .amb-training-end { margin: 12px 0 0; }

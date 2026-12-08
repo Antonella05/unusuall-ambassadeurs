@@ -161,6 +161,8 @@ function restaurantGains(restaurantId, commissions) {
     .reduce((s, c) => s + (Number(c.montant) || 0), 0);
 }
 function level(active) { return active >= 15 ? 'Ambassadeur Élite' : active >= 5 ? 'Ambassadeur Confirmé' : 'Ambassadeur'; }
+/* Modules de formation réussis (au moins 2 bonnes réponses sur 3, voir formation.js). */
+const trainingDone = (f) => ['m1', 'm2', 'm3', 'm4', 'm5'].filter((k) => Number(f?.[k]) >= 2).length;
 
 /* Lien du dock et de la barre du haut selon l'état de connexion */
 onAuthStateChanged(auth, (user) => {
@@ -547,6 +549,8 @@ if (PAGE === 'space') {
 
       <p class="amb-level-line"><span class="pg-pill pg-pill--live"><i></i>${esc(level(abonnes))}</span> Produits : ${esc((a.produits || []).join(', '))}</p>
 
+      <section class="amb-block amb-training" id="formation"><h2>Votre formation</h2><p class="amb-empty">Chargement…</p></section>
+
       <section class="amb-block">
         <h2>Vos restaurants</h2>
         ${restaurants.length ? `<div class="amb-table"><table>
@@ -578,6 +582,22 @@ if (PAGE === 'space') {
     $('#show-qr').addEventListener('click', () => $('#qr-dialog').showModal());
     $('#close-qr').addEventListener('click', () => $('#qr-dialog').close());
     $('#qr-dialog').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+    showTraining(user, a);
+  }
+
+  /* Formation : chargée à part, avec la même version que ce script. */
+  async function showTraining(user, a) {
+    const host = $('#formation');
+    try {
+      const { mountTraining } = await import(`./formation.js${new URL(import.meta.url).search}`);
+      mountTraining(host, {
+        scores: a.formation,
+        save: (id, note) => updateDoc(doc(db, 'ambassadors', user.uid), { [`formation.${id}`]: note })
+      });
+    } catch (ex) {
+      console.error('[formation]', ex);
+      host.innerHTML = '<h2>Votre formation</h2><p class="form-error">La formation n’a pas pu s’afficher. Rechargez la page.</p>';
+    }
   }
 }
 
@@ -1097,10 +1117,10 @@ if (PAGE === 'admin') {
       const snap = await getDocs(collectionGroup(db, 'restaurants'));
       const rests = snap.docs.map((d) => d.data());
       pane.innerHTML = approved.length ? `<div class="amb-table"><table>
-        <thead><tr><th scope="col">Ambassadeur</th><th scope="col">Code</th><th scope="col">Lien</th><th scope="col">Clics</th><th scope="col">Inscrits</th><th scope="col">Abonnés</th></tr></thead>
+        <thead><tr><th scope="col">Ambassadeur</th><th scope="col">Code</th><th scope="col">Lien</th><th scope="col">Clics</th><th scope="col">Inscrits</th><th scope="col">Abonnés</th><th scope="col">Formation</th></tr></thead>
         <tbody>${approved.map((p) => {
           const mine = rests.filter((r) => r.ambassadeurUid === p.id);
-          return `<tr><th scope="row">${esc(p.nom)}</th><td>${esc(p.code)}</td><td><button type="button" class="amb-copy" data-copy="${esc(referralLink(p.code))}">Copier</button></td><td>${Number(p.clicks) || 0}</td><td>${mine.filter((r) => r.statut !== 'resilie').length}</td><td>${mine.filter((r) => r.statut === 'abonne').length}</td></tr>`;
+          return `<tr><th scope="row">${esc(p.nom)}</th><td>${esc(p.code)}</td><td><button type="button" class="amb-copy" data-copy="${esc(referralLink(p.code))}">Copier</button></td><td>${Number(p.clicks) || 0}</td><td>${mine.filter((r) => r.statut !== 'resilie').length}</td><td>${mine.filter((r) => r.statut === 'abonne').length}</td><td>${trainingDone(p.formation)}/5</td></tr>`;
         }).join('')}</tbody>
       </table></div>` : '<p class="amb-empty">Aucun ambassadeur validé pour le moment.</p>';
       $$('[data-copy]', pane).forEach((b) => b.addEventListener('click', () => copyBtn(b, b.dataset.copy, 'Copié')));

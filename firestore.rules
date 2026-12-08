@@ -34,6 +34,14 @@ service cloud.firestore {
               'produits', 'produitsFuturs', 'charte', 'status', 'code', 'createdAt', 'updatedAt'];
     }
 
+    // Formation : meilleur score par module, de 0 à 3 bonnes réponses.
+    function scoreOk(v) { return v is int && v >= 0 && v <= 3; }
+    function formationOk(f) {
+      return f is map && f.keys().hasOnly(['m1', 'm2', 'm3', 'm4', 'm5'])
+        && scoreOk(f.get('m1', 0)) && scoreOk(f.get('m2', 0)) && scoreOk(f.get('m3', 0))
+        && scoreOk(f.get('m4', 0)) && scoreOk(f.get('m5', 0));
+    }
+
     match /admins/{uid} {
       allow read: if isOwner(uid);
       allow write: if false;
@@ -61,7 +69,12 @@ service cloud.firestore {
         || (isOwner(uid)
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['nom', 'whatsapp', 'ville', 'quartier', 'profession', 'reseau', 'profilLien', 'photo', 'motivation', 'annuaire', 'produits', 'produitsFuturs', 'updatedAt'])
-            && profileOk(request.resource.data));
+            && profileOk(request.resource.data))
+        // Ambassadeur validé : ses résultats de formation, rien d'autre.
+        || (isOwner(uid)
+            && resource.data.status == 'approved'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['formation'])
+            && formationOk(request.resource.data.formation));
 
       allow delete: if isAdmin();
 
