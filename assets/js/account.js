@@ -126,6 +126,14 @@ function busy(btn, on, label) {
 }
 function show(el, msg) { if (!el) return; el.textContent = msg; el.hidden = !msg; }
 const isHttpUrl = (v) => { try { const u = new URL(v); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
+/* Cellule d'un export CSV. Un texte commençant par = + - @ (ou tabulation) serait
+   lu comme une formule par un tableur : on le neutralise avec une apostrophe.
+   Les numéros de téléphone « +229 … » restent tels quels. */
+function csvCell(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s) && !/^\+[\d ().]+$/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
 async function copyBtn(btn, text, okLabel) {
   const label = btn.textContent;
   try { await navigator.clipboard.writeText(text); btn.textContent = okLabel; }
@@ -164,7 +172,10 @@ onAuthStateChanged(auth, (user) => {
 if (PAGE === 'login') {
   const forms = { login: $('#login-form'), signup: $('#signup-form'), reset: $('#reset-form') };
   const err = $('#auth-error'), info = $('#auth-info');
-  const next = new URLSearchParams(location.search).get('next') || 'espace.html';
+  /* Retour après connexion : uniquement ces pages. Toute autre valeur de « next »
+     (autre site, adresse javascript:…) est ignorée. */
+  const asked = new URLSearchParams(location.search).get('next');
+  const next = ['espace.html', 'admin.html'].includes(asked) ? asked : 'espace.html';
 
   const mode = (m) => {
     Object.entries(forms).forEach(([k, f]) => { f.hidden = k !== m; });
@@ -787,11 +798,9 @@ if (PAGE === 'admin') {
   }
 
   function exportEmails(list) {
-    /* Cellules commençant par = + - @ neutralisées (formules dans un tableur). */
-    const cell = (v) => `"${String(v ?? '').replace(/^(?=[=+\-@])/, "'").replace(/"/g, '""')}"`;
-    const lines = [['Date', 'Nom', 'E-mail', 'Type', 'Objet', 'Résultat', 'Erreur'].map(cell).join(';')];
+    const lines = [['Date', 'Nom', 'E-mail', 'Type', 'Objet', 'Résultat', 'Erreur'].map(csvCell).join(';')];
     for (const m of list) {
-      lines.push([dateTimeFr(m.sentAt), m.nom, m.to, m.typeLabel, m.subject, m.status === 'sent' ? 'Parti' : 'Échec', m.error || ''].map(cell).join(';'));
+      lines.push([dateTimeFr(m.sentAt), m.nom, m.to, m.typeLabel, m.subject, m.status === 'sent' ? 'Parti' : 'Échec', m.error || ''].map(csvCell).join(';'));
     }
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -869,13 +878,12 @@ if (PAGE === 'admin') {
   }
 
   function exportPeople(list, filter) {
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const head = ['Nom', 'Statut', 'Code', 'WhatsApp', 'E-mail', 'Ville', 'Quartier', 'Profession', 'Réseau', 'Produits', 'Produits (à l’ouverture)', 'Annuaire public', 'Clics', 'Candidature le', 'Motivation'];
-    const lines = [head.map(cell).join(';')];
+    const lines = [head.map(csvCell).join(';')];
     for (const p of list) {
       lines.push([p.nom, STATE_LABEL[p.status] || p.status, p.code || '', p.whatsapp, p.email, cityLabel(p.ville), p.quartier, p.profession || p.profil || '',
         (p.reseau || []).join(', '), (p.produits || []).join(', '), (p.produitsFuturs || []).join(', '), p.annuaire === false ? 'Non' : 'Oui',
-        Number(p.clicks) || 0, dateFr(p.createdAt), p.motivation || ''].map(cell).join(';'));
+        Number(p.clicks) || 0, dateFr(p.createdAt), p.motivation || ''].map(csvCell).join(';'));
     }
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -1190,11 +1198,10 @@ if (PAGE === 'admin') {
   }
 
   function exportCsv(rows, period) {
-    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Ambassadeur', 'Code', 'Restaurant', 'Mois', 'Type', 'Taux (%)', 'Montant (FCFA)', 'Statut', 'Période', 'Payable le'].map(cell).join(';')];
+    const lines = [['Ambassadeur', 'Code', 'Restaurant', 'Mois', 'Type', 'Taux (%)', 'Montant (FCFA)', 'Statut', 'Période', 'Payable le'].map(csvCell).join(';')];
     for (const c of rows) {
       const p = people.find((x) => x.id === c.uid);
-      lines.push([p?.nom || c.uid, p?.code || '', c.restaurantNom || c.restaurantId, c.moisIndex, c.type, c.taux, c.montant, COMMISSION_LABEL[commissionState(c)], c.period, dateFr(c.payableAt)].map(cell).join(';'));
+      lines.push([p?.nom || c.uid, p?.code || '', c.restaurantNom || c.restaurantId, c.moisIndex, c.type, c.taux, c.montant, COMMISSION_LABEL[commissionState(c)], c.period, dateFr(c.payableAt)].map(csvCell).join(';'));
     }
     const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
