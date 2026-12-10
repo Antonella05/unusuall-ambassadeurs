@@ -773,7 +773,33 @@
 .amb-db-people table { min-width: 860px; }
 .amb-db-people th, .amb-db-people td { text-align: left; vertical-align: top; }
 .amb-db-people th small { font-weight: 400; color: var(--text-tertiary); }
-.amb-db-detail td { background: var(--surface); }
+.amb-sub-tabs { margin-top: -8px; background: transparent; border: 0; padding: 0; }
+.amb-sub-tabs button { flex: 0 0 auto; min-height: 34px; padding: 6px 14px; border-radius: 999px; border: 0.5px solid var(--border); font-size: 13px; }
+.amb-db-kpi > span { color: var(--text-secondary); font-size: 12.5px; line-height: 1.4; }
+.amb-db-kpi { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.amb-db-kpi:hover span, .amb-db-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.amb-db-link { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.amb-db-todo { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.amb-db-todo li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-radius: 16px; background: rgba(233, 163, 25, .12); border: 1px solid rgba(233, 163, 25, .4); }
+.amb-db-todo li.is-late { background: rgba(179, 38, 30, .08); border-color: rgba(179, 38, 30, .35); }
+.amb-db-todo li > div { flex: 1 1 260px; min-width: 0; font-size: 14px; line-height: 1.55; color: var(--text-primary); }
+.amb-db-todo li > div > span { display: block; font-size: 13px; color: var(--text-secondary); }
+.amb-db-chip { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; font-size: 14px; color: var(--text-primary); }
+.amb-fiche { margin: 0 0 0 auto; padding: 0; border: 0; width: min(620px, 100%); max-width: 100%; height: 100%; max-height: 100%; overflow-y: auto; background: var(--surface); color: var(--text-primary); box-shadow: -18px 0 50px rgba(0, 0, 0, .25); }
+.amb-fiche::backdrop { background: rgba(6, 20, 13, .5); }
+.amb-fiche__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 20px clamp(16px, 4vw, 26px) 40px; }
+.amb-fiche__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.amb-fiche__head h2 { margin: 0 0 6px; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.amb-fiche section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.amb-fiche section:empty { display: none; }
+.amb-fiche h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.amb-fiche textarea { font-size: 14px; line-height: 1.5; resize: vertical; }
+.amb-fiche .pg-cta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.amb-fiche section > .btn { justify-self: start; }
+.amb-fiche__modules { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.amb-fiche__modules span { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: var(--surface-2); color: var(--text-secondary); border: 0.5px solid var(--border); }
+.amb-fiche__modules span.is-done { color: #14603a; background: rgba(82, 183, 136, .2); }
+[data-theme="dark"] .amb-fiche__modules span.is-done { color: #95d5b2; }
 .amb-db-dl { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 0; max-width: 920px; }
 .amb-db-dl dt { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-tertiary); }
 .amb-db-dl dd { margin: 2px 0 0; font-size: 13.5px; overflow-wrap: anywhere; }

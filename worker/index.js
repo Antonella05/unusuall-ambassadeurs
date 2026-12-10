@@ -248,6 +248,9 @@ const referralUrl = (code) => `https://ambassadeurs.unusuall.online/go.html?a=${
    déclenchent plusieurs requêtes pour un seul clic humain : on ignore les robots
    et on déduplique les requêtes rapprochées d'un même navigateur (cookie 60 s). */
 const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|whatsapp|telegram|twitterbot|linkedinbot|slackbot|discordbot|preview|embedly|quora|pinterest|curl|wget|python-requests|node-fetch|headless|lighthouse|pingdom|uptimerobot|monitor/i;
+/* Date (AAAA-MM-JJ) à l'heure du Bénin, UTC+1 toute l'année. */
+const beninDay = (ms) => new Date(ms + 3600 * 1000).toISOString().slice(0, 10);
+
 async function go(url, fs, request) {
   const code = str(url.searchParams.get('a') || url.searchParams.get('ref') || url.searchParams.get('amb')).toUpperCase();
   const settings = await getSettings(fs);
@@ -261,6 +264,7 @@ async function go(url, fs, request) {
       const cookies = request.headers.get('Cookie') || '';
       const seen = cookies.split(';').some((c) => c.trim() === `ambclk_${code}=1`);
       if (!BOT_RE.test(ua) && !seen) {
+        const day = beninDay(Date.now());
         await fs.commit([{
           transform: {
             document: docName(`ambassadors/${ambassador.id}`),
@@ -270,6 +274,15 @@ async function go(url, fs, request) {
             ]
           }
         }]);
+        /* Clics du jour, pour la courbe du tableau de bord. Écrits à part :
+           un échec ici ne doit jamais empêcher la redirection. */
+        try {
+          await fs.commit([{
+            update: { name: docName(`clickDays/${day}_${ambassador.id}`), fields: encFields({ date: day, uid: ambassador.id }) },
+            updateMask: { fieldPaths: ['date', 'uid'] },
+            updateTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }]
+          }]);
+        } catch (e) { console.error('[clics du jour]', e); }
       }
       if (!BOT_RE.test(ua)) {
         headers['Set-Cookie'] = `ambclk_${code}=1; Max-Age=60; Path=/; SameSite=Lax; Secure`;
@@ -824,6 +837,14 @@ async function listEmails(fs) {
   return { ok: true, emails: docs.map((d) => decFields(d.fields)), limit: EMAIL_LOG_LIMIT };
 }
 
+/* Clics par jour et par ambassadeur sur les 60 derniers jours. */
+const CLICK_DAYS = 60;
+async function listClicks(fs, now = Date.now()) {
+  const since = beninDay(now - CLICK_DAYS * 24 * 3600 * 1000);
+  const docs = await fs.query('clickDays', { where: { fieldFilter: { field: { fieldPath: 'date' }, op: 'GREATER_THAN_OR_EQUAL', value: enc(since) } } });
+  return { ok: true, days: docs.map((d) => decFields(d.fields)) };
+}
+
 /* E-mail de décision (validée / refusée), une seule fois par statut et par compte. */
 async function notifyDecision(fs, env, body, origin) {
   const uid = str(body.ambassadorUid);
@@ -925,6 +946,7 @@ async function purgeAccount(fs, uid) {
   const logs = await fs.query('emailLog', { where: eq('uid', uid) });
   if (email) logs.push(...await fs.query('emailLog', { where: eq('to', email) }));
   rest.push(...new Set(logs.map((d) => d.name)));
+  (await fs.query('clickDays', { where: eq('uid', uid) })).forEach((d) => rest.push(d.name));
   for (const sub of SUBCOLLECTIONS) {
     (await fs.query(sub, { parent: `ambassadors/${uid}` })).forEach((d) => rest.push(d.name));
   }
@@ -1013,6 +1035,7 @@ async function admin(request, env, fs) {
   if (body.action === 'sendReset') return json(await adminSendReset(fs, env, body), 200, cors);
   if (body.action === 'listEmails') return json(await listEmails(fs), 200, cors);
   if (body.action === 'listAccounts') return json(await listAccounts(fs, env), 200, cors);
+  if (body.action === 'listClicks') return json(await listClicks(fs), 200, cors);
   if (body.action === 'sendLinkUpdates') return json(await sendLinkUpdates(fs, env, body), 200, cors);
   if (body.action === 'notifyDecision') return json(await notifyDecision(fs, env, body, new URL(request.url).origin), 200, cors);
   return json({ error: 'unknown_action' }, 400, cors);

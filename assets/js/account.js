@@ -662,21 +662,44 @@ if (PAGE === 'admin') {
       ]);
       people = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
       if (sset && sset.exists()) settings = { ...DEFAULT_SETTINGS, ...sset.data() };
-      renderMain('overview');
+      renderMain('today');
     } catch (ex) { root.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
   }
 
+  /* Quatre rubriques ; chacune regroupe un ou plusieurs écrans. */
+  const SECTIONS = [
+    ['Aujourd’hui', [['today', 'Aujourd’hui']]],
+    ['Personnes', [['accounts', 'Tous les comptes'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['training', 'Formation']]],
+    ['Statistiques', [['stats', 'Chiffres'], ['recap', 'Commissions']]],
+    ['Réglages', [['settings', 'Réglages'], ['emails', 'E-mails envoyés']]]
+  ];
+  let currentTab = 'today';
+  let extras = null; // promesse : comptes, e-mails, restaurants, commissions, clics
+  const accountsFilter = {};
+  let emailPreset = '';
+
   function renderMain(tab) {
-    const finished = people.filter((p) => trainingDone(p.formation) === 5).length;
-    const tabs = [['overview', 'Tableau de bord'], ['accounts', 'Tous les comptes'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['training', `Formation${finished ? ` <span>${finished}</span>` : ''}`], ['recap', 'Récapitulatif'], ['emails', 'E-mails envoyés'], ['settings', 'Réglages']];
-    root.innerHTML = `
-      <div class="amb-tabs amb-main-tabs" role="tablist">
-        ${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}
-      </div>
-      <div id="admin-pane"></div>`;
-    $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => renderMain(b.dataset.tab)));
+    currentTab = tab;
+    const finished = people.filter((p) => p.status === 'approved' && trainingDone(p.formation) === 5 && !p.attestationSentAt).length;
+    const pending = people.filter((p) => p.status === 'pending').length;
+    const section = SECTIONS.find(([, subs]) => subs.some(([k]) => k === tab));
+    const badge = (n) => (n ? ' <span>' + n + '</span>' : '');
+    const button = (k, l, on) => '<button type="button" role="tab" data-tab="' + k + '" aria-selected="' + on + '">' + l + '</button>';
+    root.innerHTML =
+      '<div class="amb-tabs amb-main-tabs" role="tablist">' +
+        SECTIONS.map((x) => button(x[1][0][0], x[0] + (x[0] === 'Personnes' ? badge(pending + finished) : ''), x === section)).join('') +
+      '</div>' +
+      (section[1].length > 1
+        ? '<div class="amb-tabs amb-main-tabs amb-sub-tabs" role="tablist">' + section[1].map(([k, l]) =>
+          button(k, l + (k === 'candidates' ? badge(pending) : k === 'training' ? badge(finished) : ''), k === tab)).join('') + '</div>'
+        : '') +
+      '<div id="admin-pane"></div>';
+    $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => {
+      accountsFilter.only = null;
+      renderMain(b.dataset.tab);
+    }));
     const pane = $('#admin-pane');
-    if (tab === 'overview' || tab === 'accounts') renderData(pane, tab);
+    if (tab === 'today' || tab === 'stats' || tab === 'accounts') renderData(pane, tab);
     else if (tab === 'candidates') renderCandidates(pane, 'pending');
     else if (tab === 'links') renderLinks(pane);
     else if (tab === 'training') renderTraining(pane);
@@ -685,84 +708,200 @@ if (PAGE === 'admin') {
     else renderSettings(pane);
   }
 
-  /* ── Tableau de bord et liste des comptes (dashboard.js) ── */
-  let extras = null; // comptes, e-mails, restaurants, commissions : chargés à la demande
-  const accountsFilter = {};
-
+  /* ── Aujourd'hui, statistiques, liste des comptes et fiche (dashboard.js) ── */
   async function loadExtras() {
     let partial = false;
-    const safe = (name, promise) => promise.catch((ex) => { console.error(`[tableau de bord] ${name}`, ex); partial = true; return []; });
+    const safe = (name, promise) => promise.catch((ex) => { console.error('[tableau de bord] ' + name, ex); partial = true; return []; });
     const group = (name) => safe(name, getDocs(collectionGroup(db, name)).then((s) => s.docs.map((d) => d.data())));
     let accountsState = 'ok';
-    const [accounts, emails, rests, comms] = await Promise.all([
+    const [accounts, emails, rests, comms, clickDays] = await Promise.all([
       adminCall('listAccounts').then((r) => r.accounts).catch((ex) => {
-        /* « unknown_action » : le Worker en ligne est antérieur au tableau de bord. */
+        /* « unknown_action » : le Worker en ligne est plus ancien que le site. */
         accountsState = ex.message === 'unknown_action' ? 'old' : 'error';
         console.error('[tableau de bord] comptes', ex);
         return null;
       }),
       safe('e-mails', adminCall('listEmails').then((r) => r.emails)),
       group('restaurants'),
-      group('commissions')
+      group('commissions'),
+      adminCall('listClicks').then((r) => r.days).catch((ex) => { console.error('[tableau de bord] clics', ex); return null; })
     ]);
-    return { accounts, accountsState, emails, rests, comms, partial, loadedAt: Date.now() };
+    return { accounts, accountsState, emails, rests, comms, clickDays, partial, loadedAt: Date.now() };
   }
 
-  async function refreshData(tab) {
-    try {
-      const snap = await getDocs(collection(db, 'ambassadors'));
-      people = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
-      extras = null;
-      renderMain(tab);
-    } catch (ex) { $('#admin-pane').innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
+  async function viewAndData() {
+    if (!extras) extras = loadExtras();
+    const [view, data] = await Promise.all([import('./dashboard.js' + new URL(import.meta.url).search), extras]);
+    const rows = view.buildRows({ people, accounts: data.accounts, emails: data.emails, rests: data.rests, trainingDone });
+    return { view, data, rows };
+  }
+
+  async function reloadPeople() {
+    const snap = await getDocs(collection(db, 'ambassadors'));
+    people = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
+    extras = null;
+  }
+
+  function cityStats(rests) {
+    return cityGroups().map((g) => {
+      const ids = new Set(g.people.map((p) => p.id));
+      return {
+        ...g,
+        active: g.people.filter((p) => p.status === 'approved').length,
+        pending: g.people.filter((p) => p.status === 'pending').length,
+        rests: rests.filter((r) => ids.has(r.ambassadeurUid) && r.statut !== 'resilie').length
+      };
+    }).filter((g) => g.active || g.pending || g.rests)
+      .sort((x, y) => (y.active - x.active) || (y.pending - x.pending) || x.label.localeCompare(y.label, 'fr'));
   }
 
   async function renderData(pane, tab) {
     pane.innerHTML = '<div><p class="amb-empty">Chargement…</p></div>';
     const box = pane.firstElementChild;
     try {
-      const [view, data] = await Promise.all([
-        import(`./dashboard.js${new URL(import.meta.url).search}`),
-        extras || loadExtras()
-      ]);
-      extras = data;
+      const { view, data, rows } = await viewAndData();
       /* L'admin a changé d'onglet pendant le chargement : ne rien remplacer. */
       if (!box.isConnected) return;
-      const rows = view.buildRows({ people, accounts: data.accounts, emails: data.emails, rests: data.rests, trainingDone });
-      const common = { ...data, rows, tools: { esc, fold: foldKey, csvCell }, onRefresh: () => refreshData(tab) };
-      if (tab === 'accounts') return view.renderAccounts(box, { ...common, filter: accountsFilter });
+      const cities = cityStats(data.rests);
+      const common = { ...data, rows, cities, tools: { esc, fold: foldKey, csvCell } };
 
-      const month = monthKey();
-      const cities = cityGroups().map((g) => {
-        const ids = new Set(g.people.map((p) => p.id));
-        return {
-          ...g,
-          active: g.people.filter((p) => p.status === 'approved').length,
-          pending: g.people.filter((p) => p.status === 'pending').length,
-          rests: data.rests.filter((r) => ids.has(r.ambassadeurUid) && r.statut !== 'resilie').length
-        };
-      }).filter((g) => g.active || g.pending || g.rests)
-        .sort((x, y) => (y.active - x.active) || (y.pending - x.pending) || x.label.localeCompare(y.label, 'fr'));
-
-      view.renderDashboard(box, {
-        ...common,
-        cities,
-        monthLabel: periodLabel(month),
-        monthTotal: fcfa(data.comms.filter((c) => c.period === month && c.statut !== 'cancelled').reduce((t, c) => t + (Number(c.montant) || 0), 0)),
-        onCandidates: () => renderMain('candidates'),
-        onAccounts: (stage) => { Object.assign(accountsFilter, { text: '', stage, reminder: '' }); renderMain('accounts'); },
-        onCity: (key) => {
-          Object.assign(query, { ville: key, text: '', produit: '' });
-          const g = cities.find((x) => x.key === key);
+      box.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-refresh], [data-list], [data-go], [data-city], [data-fix-city]');
+        if (!b) return;
+        const { list, go, city, fixCity, cityValue } = b.dataset;
+        if (b.hasAttribute('data-refresh')) {
+          try { await reloadPeople(); renderMain(tab); } catch (ex) { alert(errText(ex)); }
+        } else if (list) {
+          Object.assign(accountsFilter, { text: '', stage: '', only: view.numberLists(rows)[list] });
+          renderMain('accounts');
+        } else if (go) {
+          if (go === 'failed') emailPreset = 'failed';
+          renderMain(go === 'failed' ? 'emails' : go);
+        } else if (city) {
+          Object.assign(query, { ville: city, text: '', produit: '' });
+          const g = cities.find((x) => x.key === city);
           renderMain('candidates');
           if (g && !g.pending && g.active) renderCandidates($('#admin-pane'), 'approved');
+        } else if (fixCity) {
+          const p = people.find((x) => x.id === fixCity);
+          if (!confirm('Remplacer la ville « ' + p.ville + ' » par « ' + cityValue + ' » pour ' + p.nom + ' ?')) return;
+          try {
+            await updateDoc(doc(db, 'ambassadors', fixCity), { ville: cityValue, updatedAt: serverTimestamp() });
+            p.ville = cityValue;
+            renderMain(tab);
+          } catch (ex) { alert(errText(ex)); }
         }
+      });
+
+      if (tab === 'accounts') return view.renderAccounts(box, { ...common, filter: accountsFilter });
+      if (tab === 'today') return view.renderToday(box, common);
+      const month = monthKey();
+      view.renderStats(box, {
+        ...common,
+        monthLabel: periodLabel(month),
+        monthTotal: fcfa(data.comms.filter((c) => c.period === month && c.statut !== 'cancelled').reduce((t, c) => t + (Number(c.montant) || 0), 0))
       });
     } catch (ex) {
       console.error('[tableau de bord]', ex);
-      if (box.isConnected) box.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`;
+      extras = null;
+      if (box.isConnected) box.innerHTML = '<p class="form-error">' + esc(errText(ex)) + '</p>';
     }
   }
+
+  /* ── Fiche d'une personne, ouverte depuis n'importe quel nom ── */
+  let fiche = null;
+  let ficheUid = null;
+
+  function openFiche(uid) {
+    if (!fiche) {
+      fiche = document.createElement('dialog');
+      fiche.className = 'amb-fiche';
+      fiche.setAttribute('aria-label', 'Fiche de la personne');
+      document.body.append(fiche);
+      /* Un clic sur le fond (hors du panneau) ferme la fiche. */
+      fiche.addEventListener('click', (e) => { if (e.target === fiche) fiche.close(); });
+      fiche.addEventListener('close', () => { fiche.innerHTML = ''; ficheUid = null; });
+    }
+    ficheUid = uid;
+    fiche.innerHTML = '<div class="amb-fiche__body"><p class="amb-empty">Chargement…</p></div>';
+    if (!fiche.open) fiche.showModal();
+    drawFiche();
+  }
+
+  async function drawFiche() {
+    const uid = ficheUid;
+    if (!uid) return;
+    try {
+      const { view, data, rows } = await viewAndData();
+      if (ficheUid !== uid) return;
+      const row = rows.find((r) => r.uid === uid);
+      if (!row) return fiche.close();
+      const box = document.createElement('div');
+      box.className = 'amb-fiche__body';
+      box.innerHTML = view.ficheHtml(row, { tools: { esc }, emailTypes: EMAIL_TYPES, clickDays: data.clickDays, link: row.p?.code ? referralLink(row.p.code) : '' });
+      const top = fiche.scrollTop;
+      fiche.replaceChildren(box);
+      fiche.scrollTop = top;
+      wireFiche(box, row);
+    } catch (ex) {
+      console.error('[fiche]', ex);
+      extras = null;
+      fiche.innerHTML = '<div class="amb-fiche__body"><p class="form-error">' + esc(errText(ex)) + '</p></div>';
+    }
+  }
+
+  function wireFiche(box, row) {
+    const p = row.p;
+    const message = $('[data-message]', box);
+    const wa = $('[data-wa]', box);
+    const mail = $('[data-mail]', box);
+    const links = () => {
+      if (wa) wa.href = 'https://wa.me/' + wa.dataset.wa + '?text=' + encodeURIComponent(message.value);
+      if (mail) mail.href = 'mailto:' + encodeURIComponent(mail.dataset.mail).replace('%40', '@') + '?subject=' + encodeURIComponent('Programme Ambassadeurs UNUSUALL') + '&body=' + encodeURIComponent(message.value);
+    };
+    links();
+    message.addEventListener('input', links);
+    $('[data-close]', box).addEventListener('click', () => fiche.close());
+    $('[data-copy-message]', box).addEventListener('click', (e) => copyBtn(e.currentTarget, message.value, 'Copié'));
+    if (!p) return;
+
+    /* Après une action : la page derrière la fiche et la fiche sont redessinées. */
+    const after = () => { renderMain(currentTab); drawFiche(); };
+    const manage = ['approved', 'suspended', 'removed'].includes(p.status);
+    const btn = (what, label, cls) => '<button type="button" class="btn ' + cls + '" data-act="' + what + '">' + label + '</button>';
+    $('[data-actions]', box).innerHTML = '<h3>Actions</h3><div class="pg-cta">' +
+      (p.status === 'pending' ? btn('approve', 'Valider et créer son lien', 'btn--primary') + btn('reject', 'Refuser', 'btn--ghost') : '') +
+      (p.status === 'approved' ? btn('suspend', 'Suspendre', 'btn--ghost') : '') +
+      (p.status === 'suspended' || p.status === 'removed' ? btn('reactivate', 'Réactiver', 'btn--primary') : '') +
+      (p.status === 'approved' || p.status === 'suspended' ? btn('remove', 'Retirer', 'btn--ghost') : '') +
+      btn('edit', 'Modifier la fiche', 'btn--ghost') +
+      (p.email ? btn('reset', 'Lien mot de passe', 'btn--ghost') : '') +
+      btn('delete', 'Supprimer le compte', 'btn--ghost amb-danger') +
+      '</div><div class="amb-manage" data-edit-box hidden></div>';
+    $$('[data-act]', box).forEach((b) => b.addEventListener('click', () => {
+      /* Compte supprimé : la fiche n’a plus lieu d’être. */
+      if (b.dataset.act === 'delete') return act('delete', p.id, () => { fiche.close(); renderMain(currentTab); });
+      if (b.dataset.act !== 'edit') return act(b.dataset.act, p.id, after);
+      const edit = $('[data-edit-box]', box);
+      if (!edit.hidden) { edit.hidden = true; return; }
+      renderEdit(edit, p, after);
+    }));
+    if (manage && $('[data-manage]', box)) renderDetail($('[data-manage]', box), p);
+    $('[data-certificate]', box)?.addEventListener('click', async (e) => {
+      if (!confirm('Noter que l’attestation a été envoyée à ' + p.nom + ' ?')) return;
+      busy(e.currentTarget, true, 'Enregistrement…');
+      try {
+        await updateDoc(doc(db, 'ambassadors', p.id), { attestationSentAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        p.attestationSentAt = Date.now();
+        after();
+      } catch (ex) { alert(errText(ex)); busy(e.target, false); }
+    });
+  }
+
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fiche]');
+    if (b) openFiche(b.dataset.fiche);
+  });
 
   /* ── E-mails envoyés (journal tenu par le Worker) ── */
   const EMAIL_TYPES = { alert: 'Alerte équipe : candidature', contact: 'Alerte équipe : message du site', reminder: 'Relance candidature', verify: 'Confirmation d’adresse', ack: 'Candidature reçue', approved: 'Candidature validée', rejected: 'Candidature refusée', linkUpdate: 'Nouveau lien ambassadeur', reset: 'Mot de passe' };
@@ -817,6 +956,7 @@ if (PAGE === 'admin') {
         </tr>`).join('')}</tbody>
       </table></div>` : `<p class="amb-empty">${rows.length ? 'Aucun e-mail ne correspond à ces filtres.' : 'Aucun e-mail enregistré pour le moment.'}</p>`;
     };
+    if (emailPreset) { $('#m-status', box).value = emailPreset; emailPreset = ''; }
     draw();
     $('#m-text', box).addEventListener('input', draw);
     $('#m-type', box).addEventListener('change', draw);
@@ -892,7 +1032,7 @@ if (PAGE === 'admin') {
       $('#q-reset', pane).hidden = !active;
       $('#cand-list', pane).innerHTML = list.length ? `<ul class="amb-people">${list.map(card).join('')}</ul>` : `<p class="amb-empty">${active ? 'Aucun candidat ne correspond à ces filtres.' : 'Aucun ambassadeur dans cette liste.'}</p>`;
       $$('[data-filter]', pane).forEach((b) => b.addEventListener('click', () => { filter = b.dataset.filter; drawList(); }));
-      $$('[data-act]', pane).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.id, pane, filter)));
+      $$('[data-act]', pane).forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b.dataset.id, () => renderCandidates(pane, filter))));
       return list;
     };
     let current = drawList();
@@ -925,7 +1065,7 @@ if (PAGE === 'admin') {
     const manage = ['approved', 'suspended', 'removed'].includes(p.status);
     return `<li class="amb-person">
       <div class="amb-person__head">
-        <div><strong>${esc(p.nom)}</strong><span>${esc(p.ville)}${p.quartier ? ' · ' + esc(p.quartier) : ''} · ${esc(p.profession || p.profil || '—')} · envoyée le ${esc(dateTimeFr(createdMs(p)))}</span></div>
+        <div><strong><button type="button" class="amb-linkbtn" data-fiche="${esc(p.id)}">${esc(p.nom)}</button></strong><span>${esc(p.ville)}${p.quartier ? ' · ' + esc(p.quartier) : ''} · ${esc(p.profession || p.profil || '—')} · envoyée le ${esc(dateTimeFr(createdMs(p)))}</span></div>
         ${p.code ? `<code>${esc(p.code)}</code>` : ''}
         <em class="amb-state ${STATE_CLS[p.status] || ''}">${esc(STATE_LABEL[p.status] || p.status)}</em>
       </div>
@@ -965,7 +1105,7 @@ if (PAGE === 'admin') {
     return 'U' + Date.now().toString(36).toUpperCase();
   }
 
-  async function act(what, id, pane, filter) {
+  async function act(what, id, after) {
     const p = people.find((x) => x.id === id);
     try {
       if (what === 'approve') {
@@ -973,28 +1113,28 @@ if (PAGE === 'admin') {
         const code = p.code || uniqueCode();
         await updateDoc(doc(db, 'ambassadors', id), { status: 'approved', code, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() });
         Object.assign(p, { status: 'approved', code });
-        renderCandidates(pane, filter);
+        after();
         notifyDecision(p);
       } else if (what === 'reject') {
         if (!confirm(`Refuser la candidature de ${p.nom} ? Un e-mail l'en informera.`)) return;
         await updateDoc(doc(db, 'ambassadors', id), { status: 'rejected', updatedAt: serverTimestamp() });
         p.status = 'rejected';
-        renderCandidates(pane, filter);
+        after();
         notifyDecision(p);
       } else if (what === 'suspend') {
         if (!confirm(`Suspendre ${p.nom} ? Son lien cesse de compter et sa fiche sera signalée comme suspendue dans l'annuaire.`)) return;
         await updateDoc(doc(db, 'ambassadors', id), { status: 'suspended', updatedAt: serverTimestamp() });
         p.status = 'suspended';
-        renderCandidates(pane, filter);
+        after();
       } else if (what === 'remove') {
         if (!confirm(`Retirer ${p.nom} du programme ? Son lien cessera de fonctionner.`)) return;
         await updateDoc(doc(db, 'ambassadors', id), { status: 'removed', updatedAt: serverTimestamp() });
         p.status = 'removed';
-        renderCandidates(pane, filter);
+        after();
       } else if (what === 'reactivate') {
         await updateDoc(doc(db, 'ambassadors', id), { status: 'approved', updatedAt: serverTimestamp() });
         p.status = 'approved';
-        renderCandidates(pane, filter);
+        after();
       } else if (what === 'manage') {
         const box = $(`#m-${CSS.escape(p.id)}`);
         if (!box.hidden) { box.hidden = true; return; }
@@ -1002,19 +1142,19 @@ if (PAGE === 'admin') {
       } else if (what === 'edit') {
         const box = $(`#m-${CSS.escape(p.id)}`);
         if (!box.hidden && box.dataset.mode === 'edit') { box.hidden = true; return; }
-        renderEdit(box, p, pane, filter);
+        renderEdit(box, p, after);
       } else if (what === 'reset') {
         if (!confirm(`Envoyer à ${p.nom} (${p.email}) un e-mail pour choisir un nouveau mot de passe ?`)) return;
         await adminCall('sendReset', { ambassadorUid: id });
         alert(`E-mail envoyé à ${p.email}.`);
       } else if (what === 'delete') {
-        await deleteAccount(p, pane, filter);
+        await deleteAccount(p, after);
       }
     } catch (ex) { alert(ex?.code === 'too-many-requests' ? 'Un e-mail vient déjà d’être envoyé. Patientez une minute.' : errText(ex)); }
   }
 
   /* Suppression définitive : fiche, restaurants, gains, versements et accès de connexion. */
-  async function deleteAccount(p, pane, filter) {
+  async function deleteAccount(p, after) {
     extras = null;
     const typed = prompt(`Supprimer DÉFINITIVEMENT le compte de ${p.nom} ?\n\nSa fiche, ses restaurants, ses commissions, ses versements et son accès de connexion seront effacés. Son lien cessera de fonctionner. Cette action est irréversible.\n\nTapez SUPPRIMER pour confirmer.`);
     if (typed === null) return;
@@ -1027,11 +1167,12 @@ if (PAGE === 'admin') {
       await adminCall('deleteAccount', { ambassadorUid: p.id, force: true });
     }
     people = people.filter((x) => x.id !== p.id);
-    renderCandidates(pane, filter);
+    extras = null;
+    after();
   }
 
   /* Modification des coordonnées par l'administration. */
-  function renderEdit(box, p, pane, filter) {
+  function renderEdit(box, p, after) {
     const fields = [['nom', 'Nom et prénom', 100], ['whatsapp', 'WhatsApp', 30], ['ville', 'Ville', 80], ['quartier', 'Quartier', 80], ['profession', 'Profession', 100]];
     box.hidden = false;
     box.dataset.mode = 'edit';
@@ -1058,7 +1199,7 @@ if (PAGE === 'admin') {
       try {
         await updateDoc(doc(db, 'ambassadors', p.id), { ...data, updatedAt: serverTimestamp() });
         Object.assign(p, data);
-        renderCandidates(pane, filter);
+        after();
       } catch (ex) { show(err, errText(ex)); busy(btn, false); }
     });
   }
@@ -1129,7 +1270,7 @@ if (PAGE === 'admin') {
         <thead><tr><th scope="col">Ambassadeur</th><th scope="col">Code</th><th scope="col">Lien</th><th scope="col">Clics</th><th scope="col">Inscrits</th><th scope="col">Abonnés</th><th scope="col">Formation</th></tr></thead>
         <tbody>${approved.map((p) => {
           const mine = rests.filter((r) => r.ambassadeurUid === p.id);
-          return `<tr><th scope="row">${esc(p.nom)}</th><td>${esc(p.code)}</td><td><button type="button" class="amb-copy" data-copy="${esc(referralLink(p.code))}">Copier</button></td><td>${Number(p.clicks) || 0}</td><td>${mine.filter((r) => r.statut !== 'resilie').length}</td><td>${mine.filter((r) => r.statut === 'abonne').length}</td><td>${trainingDone(p.formation)}/5</td></tr>`;
+          return `<tr><th scope="row"><button type="button" class="amb-linkbtn" data-fiche="${esc(p.id)}">${esc(p.nom)}</button></th><td>${esc(p.code)}</td><td><button type="button" class="amb-copy" data-copy="${esc(referralLink(p.code))}">Copier</button></td><td>${Number(p.clicks) || 0}</td><td>${mine.filter((r) => r.statut !== 'resilie').length}</td><td>${mine.filter((r) => r.statut === 'abonne').length}</td><td>${trainingDone(p.formation)}/5</td></tr>`;
         }).join('')}</tbody>
       </table></div>` : '<p class="amb-empty">Aucun ambassadeur validé pour le moment.</p>';
       $$('[data-copy]', pane).forEach((b) => b.addEventListener('click', () => copyBtn(b, b.dataset.copy, 'Copié')));
@@ -1144,10 +1285,10 @@ if (PAGE === 'admin') {
       .sort((x, y) => (trainingDone(y.formation) - trainingDone(x.formation)) || byName(x, y));
     const mails = finished.map((p) => p.email).filter(Boolean);
     const table = (list) => `<div class="amb-table"><table>
-      <thead><tr><th scope="col">Ambassadeur</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Ville</th><th scope="col">Modules</th></tr></thead>
+      <thead><tr><th scope="col">Ambassadeur</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Ville</th><th scope="col">Modules</th><th scope="col">Attestation</th></tr></thead>
       <tbody>${list.map((p) => `<tr>
-        <th scope="row">${esc(p.nom)}${p.status === 'approved' ? '' : ` <small>(${esc(STATE_LABEL[p.status] || p.status)})</small>`}</th>
-        <td>${esc(p.email || '—')}</td><td>${esc(p.whatsapp || '—')}</td><td>${esc(cityLabel(p.ville))}</td><td>${trainingDone(p.formation)}/5</td>
+        <th scope="row"><button type="button" class="amb-linkbtn" data-fiche="${esc(p.id)}">${esc(p.nom)}</button>${p.status === 'approved' ? '' : ` <small>(${esc(STATE_LABEL[p.status] || p.status)})</small>`}</th>
+        <td>${esc(p.email || '—')}</td><td>${esc(p.whatsapp || '—')}</td><td>${esc(cityLabel(p.ville))}</td><td>${trainingDone(p.formation)}/5</td><td>${p.attestationSentAt ? esc(dateFr(p.attestationSentAt)) : trainingDone(p.formation) === 5 ? 'À envoyer' : '—'}</td>
       </tr>`).join('')}</tbody>
     </table></div>`;
 
