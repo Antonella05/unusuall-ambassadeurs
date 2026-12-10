@@ -1012,6 +1012,7 @@ async function admin(request, env, fs) {
   }
   if (body.action === 'sendReset') return json(await adminSendReset(fs, env, body), 200, cors);
   if (body.action === 'listEmails') return json(await listEmails(fs), 200, cors);
+  if (body.action === 'listAccounts') return json(await listAccounts(fs, env), 200, cors);
   if (body.action === 'sendLinkUpdates') return json(await sendLinkUpdates(fs, env, body), 200, cors);
   if (body.action === 'notifyDecision') return json(await notifyDecision(fs, env, body, new URL(request.url).origin), 200, cors);
   return json({ error: 'unknown_action' }, 400, cors);
@@ -1243,6 +1244,61 @@ const REMINDER_MAX_AGE_DAYS = 30;
 /* Le plan gratuit limite à 50 requêtes sortantes par exécution (environ 3 par envoi). */
 const REMINDER_BATCH = 8;
 
+const reminderSkip = (env) => new Set(String(env.REMINDER_SKIP || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean));
+
+/* Date du prochain passage planifié qui relancera ce compte (même règles que
+   sendReminders ; crons de wrangler.toml : 9 h, 10 h et 11 h UTC), ou null. */
+function nextReminder(created, log, now) {
+  const count = Number(log.count) || 0;
+  if (!created || log.stop === true || count >= 2) return null;
+  const due = (count === 0
+    ? created + 7 * DAY_MS
+    : Math.max(created + 14 * DAY_MS, new Date(log.lastAt).getTime() + 7 * DAY_MS)) - REMINDER_MARGIN_MS;
+  const from = Math.max(due, now);
+  const midnight = Math.floor(from / DAY_MS) * DAY_MS;
+  const hour = DAY_MS / 24;
+  const run = [9, 10, 11].map((h) => midnight + h * hour).find((t) => t >= from) ?? midnight + DAY_MS + 9 * hour;
+  if (count === 0 && run - created > REMINDER_MAX_AGE_DAYS * DAY_MS) return null;
+  return new Date(run).toISOString();
+}
+
+/* Tous les comptes de connexion, pour le tableau de bord. Seuls les champs
+   utiles sortent du Worker : jamais d'empreinte de mot de passe. */
+async function listAccounts(fs, env, now = Date.now()) {
+  const [users, admins, logs] = await Promise.all([fs.listAuthUsers(), fs.query('admins'), fs.query('reminderLog')]);
+  const adminIds = new Set(admins.map((d) => docId(d.name)));
+  const reminders = new Map(logs.map((d) => [docId(d.name), decFields(d.fields)]));
+  const skip = reminderSkip(env);
+  return {
+    ok: true,
+    accounts: users.map((u) => {
+      const email = str(u.email).toLowerCase();
+      const created = Number(u.createdAt) || null;
+      const log = reminders.get(u.localId) || {};
+      const admin = adminIds.has(u.localId);
+      const disabled = u.disabled === true;
+      const excluded = skip.has(email);
+      return {
+        uid: u.localId,
+        email,
+        name: str(u.displayName),
+        createdAt: created,
+        lastSeenAt: Math.max(Number(u.lastLoginAt) || 0, Date.parse(u.lastRefreshAt || '') || 0) || null,
+        verified: u.emailVerified === true,
+        disabled,
+        admin,
+        reminder: {
+          count: Number(log.count) || 0,
+          lastAt: log.lastAt || null,
+          stop: log.stop === true,
+          excluded,
+          next: admin || disabled || excluded || !email ? null : nextReminder(created, log, now)
+        }
+      };
+    })
+  };
+}
+
 /* Première relance 7 jours après l'inscription, seconde et dernière 14 jours
    après (au moins 7 jours après la première). Exclus : administrateurs, comptes
    désactivés, adresses de REMINDER_SKIP, toute personne ayant déjà postulé, et
@@ -1257,7 +1313,7 @@ async function sendReminders(fs, env, now = Date.now()) {
   ]);
   const excluded = new Set([...ambassadors, ...acks, ...admins].map((d) => docId(d.name)));
   const sentBefore = new Map(logs.map((d) => [docId(d.name), d]));
-  const skip = new Set(String(env.REMINDER_SKIP || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean));
+  const skip = reminderSkip(env);
   const elapsed = (since, days) => now - since >= days * DAY_MS - REMINDER_MARGIN_MS;
 
   let sent = 0;

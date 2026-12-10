@@ -59,6 +59,7 @@ Projet Firebase : `unusuall-ambassadeurs` (formule gratuite Spark), base Firesto
 
 - `connexion.html` : connexion, création de compte (e-mail et mot de passe), mot de passe oublié.
 - `espace.html` : candidature, puis statut ; une fois validé, code ambassadeur, clients, gains et versements.
+- `assets/js/dashboard.js` : onglets « Tableau de bord » (parcours des inscrits, inscrits sans candidature, activité sur 30 jours, heures d’envoi, délais, villes, profils, dernières activités) et « Tous les comptes » (une ligne par personne avec les dates et heures, le détail au clic, export CSV). Heures du Bénin. La liste des comptes vient du Worker (action `listAccounts`, réservée aux administrateurs, sans aucune donnée de mot de passe) : après une modification de `worker/`, le publier avec `npx wrangler deploy` depuis ce dossier.
 - `admin.html` (non référencée) : valider ou refuser les candidatures, attribuer les codes, ajouter les clients, compter les mois payés, enregistrer les versements ; l’onglet « E-mails envoyés » liste les envois notés par le Worker (collection `emailLog`, lue uniquement via le Worker).
 - `assets/js/account.js` : tout le code des comptes. Firebase n'est chargé que sur ces trois pages.
 - `firestore.rules` : règles de sécurité, à recopier dans la console (Firestore → Règles → Publier) après toute modification.

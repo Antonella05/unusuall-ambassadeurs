@@ -622,10 +622,10 @@ if (PAGE === 'admin') {
     return [...map.values()];
   }
   const createdMs = (p) => (p.createdAt?.seconds ? p.createdAt.seconds * 1000 : 0);
-  const HOURS_72 = 72 * 3600 * 1000;
 
   /* E-mail de décision envoyé par le Worker (non bloquant pour l'action). */
   function notifyDecision(p) {
+    extras = null; // le journal des e-mails change
     return adminCall('notifyDecision', { ambassadorUid: p.id })
       .catch((ex) => { console.error('[e-mail de décision]', ex); alert(`La décision est enregistrée, mais l'e-mail à ${p.nom} n'a pas pu partir. Prévenez-le par WhatsApp.`); });
   }
@@ -668,7 +668,7 @@ if (PAGE === 'admin') {
 
   function renderMain(tab) {
     const finished = people.filter((p) => trainingDone(p.formation) === 5).length;
-    const tabs = [['overview', 'Vue d’ensemble'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['training', `Formation${finished ? ` <span>${finished}</span>` : ''}`], ['recap', 'Récapitulatif'], ['emails', 'E-mails envoyés'], ['settings', 'Réglages']];
+    const tabs = [['overview', 'Tableau de bord'], ['accounts', 'Tous les comptes'], ['candidates', 'Candidatures'], ['links', 'Suivi des liens'], ['training', `Formation${finished ? ` <span>${finished}</span>` : ''}`], ['recap', 'Récapitulatif'], ['emails', 'E-mails envoyés'], ['settings', 'Réglages']];
     root.innerHTML = `
       <div class="amb-tabs amb-main-tabs" role="tablist">
         ${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}
@@ -676,7 +676,7 @@ if (PAGE === 'admin') {
       <div id="admin-pane"></div>`;
     $$('[data-tab]', root).forEach((b) => b.addEventListener('click', () => renderMain(b.dataset.tab)));
     const pane = $('#admin-pane');
-    if (tab === 'overview') renderOverview(pane);
+    if (tab === 'overview' || tab === 'accounts') renderData(pane, tab);
     else if (tab === 'candidates') renderCandidates(pane, 'pending');
     else if (tab === 'links') renderLinks(pane);
     else if (tab === 'training') renderTraining(pane);
@@ -685,82 +685,88 @@ if (PAGE === 'admin') {
     else renderSettings(pane);
   }
 
-  /* ── Vue d'ensemble ── */
-  async function renderOverview(pane) {
-    pane.innerHTML = '<p class="amb-empty">Chargement…</p>';
-    try {
-      /* Restaurants et commissions : si leur lecture échoue, on affiche quand même
-         tout ce qui vient des candidatures, avec un avertissement. */
-      let partial = false;
-      const safeGroup = (name) => getDocs(collectionGroup(db, name)).then((s) => s.docs.map((d) => d.data()))
-        .catch((ex) => { console.error(`[vue d'ensemble] ${name}`, ex); partial = true; return []; });
-      const [rests, comms] = await Promise.all([safeGroup('restaurants'), safeGroup('commissions')]);
-      const now = Date.now();
-      const pending = people.filter((p) => p.status === 'pending');
-      const late = pending.filter((p) => createdMs(p) && now - createdMs(p) > HOURS_72);
-      const active = people.filter((p) => p.status === 'approved');
-      const week = people.filter((p) => createdMs(p) && now - createdMs(p) < 7 * 24 * 3600 * 1000).length;
-      const inscrits = rests.filter((r) => r.statut !== 'resilie').length;
-      const abonnes = rests.filter((r) => r.statut === 'abonne').length;
-      const month = monthKey();
-      const monthTotal = comms.filter((c) => c.period === month && c.statut !== 'cancelled').reduce((t, c) => t + (Number(c.montant) || 0), 0);
-      const clicks = active.reduce((t, p) => t + (Number(p.clicks) || 0), 0);
+  /* ── Tableau de bord et liste des comptes (dashboard.js) ── */
+  let extras = null; // comptes, e-mails, restaurants, commissions : chargés à la demande
+  const accountsFilter = {};
 
+  async function loadExtras() {
+    let partial = false;
+    const safe = (name, promise) => promise.catch((ex) => { console.error(`[tableau de bord] ${name}`, ex); partial = true; return []; });
+    const group = (name) => safe(name, getDocs(collectionGroup(db, name)).then((s) => s.docs.map((d) => d.data())));
+    let accountsState = 'ok';
+    const [accounts, emails, rests, comms] = await Promise.all([
+      adminCall('listAccounts').then((r) => r.accounts).catch((ex) => {
+        /* « unknown_action » : le Worker en ligne est antérieur au tableau de bord. */
+        accountsState = ex.message === 'unknown_action' ? 'old' : 'error';
+        console.error('[tableau de bord] comptes', ex);
+        return null;
+      }),
+      safe('e-mails', adminCall('listEmails').then((r) => r.emails)),
+      group('restaurants'),
+      group('commissions')
+    ]);
+    return { accounts, accountsState, emails, rests, comms, partial, loadedAt: Date.now() };
+  }
+
+  async function refreshData(tab) {
+    try {
+      const snap = await getDocs(collection(db, 'ambassadors'));
+      people = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
+      extras = null;
+      renderMain(tab);
+    } catch (ex) { $('#admin-pane').innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
+  }
+
+  async function renderData(pane, tab) {
+    pane.innerHTML = '<div><p class="amb-empty">Chargement…</p></div>';
+    const box = pane.firstElementChild;
+    try {
+      const [view, data] = await Promise.all([
+        import(`./dashboard.js${new URL(import.meta.url).search}`),
+        extras || loadExtras()
+      ]);
+      extras = data;
+      /* L'admin a changé d'onglet pendant le chargement : ne rien remplacer. */
+      if (!box.isConnected) return;
+      const rows = view.buildRows({ people, accounts: data.accounts, emails: data.emails, rests: data.rests, trainingDone });
+      const common = { ...data, rows, tools: { esc, fold: foldKey, csvCell }, onRefresh: () => refreshData(tab) };
+      if (tab === 'accounts') return view.renderAccounts(box, { ...common, filter: accountsFilter });
+
+      const month = monthKey();
       const cities = cityGroups().map((g) => {
         const ids = new Set(g.people.map((p) => p.id));
         return {
           ...g,
           active: g.people.filter((p) => p.status === 'approved').length,
           pending: g.people.filter((p) => p.status === 'pending').length,
-          rests: rests.filter((r) => ids.has(r.ambassadeurUid) && r.statut !== 'resilie').length
+          rests: data.rests.filter((r) => ids.has(r.ambassadeurUid) && r.statut !== 'resilie').length
         };
       }).filter((g) => g.active || g.pending || g.rests)
         .sort((x, y) => (y.active - x.active) || (y.pending - x.pending) || x.label.localeCompare(y.label, 'fr'));
-      const covered = cities.filter((g) => g.active > 0 && g.key !== '—').length;
-      const toCover = cities.filter((g) => g.active === 0 && g.pending > 0 && g.key !== '—');
-      const max = Math.max(1, ...cities.map((g) => g.active + g.pending));
 
-      pane.innerHTML = `
-        ${partial ? '<p class="form-error">Les restaurants et les commissions n’ont pas pu être chargés (règles Firestore à publier). Les chiffres des candidatures ci-dessous sont à jour.</p>' : ''}
-        ${pending.length ? `<div class="amb-alert ${late.length ? 'is-late' : ''}">
-          <p><b>${pending.length} candidature${pending.length > 1 ? 's' : ''} en attente</b>${late.length ? ` dont <b>${late.length}</b> depuis plus de 72 heures (le délai annoncé aux candidats)` : ''}.</p>
-          <button type="button" class="btn btn--primary" data-go="candidates">Traiter les candidatures</button>
-        </div>` : ''}
-        <ul class="ep-stats amb-kpis amb-overview">
-          <li><b>${active.length}</b><span>ambassadeur${active.length > 1 ? 's' : ''} actif${active.length > 1 ? 's' : ''}</span></li>
-          <li><b>${pending.length}</b><span>en attente</span></li>
-          <li><b>${week}</b><span>candidature${week > 1 ? 's' : ''} cette semaine</span></li>
-          <li><b>${covered}</b><span>ville${covered > 1 ? 's' : ''} couverte${covered > 1 ? 's' : ''}</span></li>
-          <li><b>${clicks}</b><span>clic${clicks > 1 ? 's' : ''} sur les liens</span></li>
-          <li><b>${inscrits}</b><span>restaurant${inscrits > 1 ? 's' : ''} inscrit${inscrits > 1 ? 's' : ''}</span></li>
-          <li><b>${abonnes}</b><span>abonné${abonnes > 1 ? 's' : ''}</span></li>
-          <li><b>${esc(fcfa(monthTotal))}</b><span>commissions ${esc(periodLabel(month))}</span></li>
-        </ul>
-
-        <h2 class="amb-h2">Répartition par ville</h2>
-        ${toCover.length ? `<p class="amb-hint">À couvrir en priorité : ${toCover.map((g) => `<b>${esc(g.label)}</b>`).join(', ')}. Des candidats y attendent, mais aucun ambassadeur n'y est encore actif.</p>` : ''}
-        ${cities.length ? `<div class="amb-table"><table>
-          <thead><tr><th scope="col">Ville</th><th scope="col">Actifs</th><th scope="col">En attente</th><th scope="col">Restaurants</th><th scope="col" class="amb-bar-col">Présence</th></tr></thead>
-          <tbody>${cities.map((g) => `<tr class="${g.active === 0 && g.pending > 0 ? 'is-hot' : ''}">
-            <th scope="row"><button type="button" class="amb-linkbtn" data-city="${esc(g.key)}">${esc(g.label)}</button></th>
-            <td>${g.active}</td><td>${g.pending}</td><td>${g.rests}</td>
-            <td class="amb-bar-col"><span class="amb-bar" role="img" aria-label="${g.active} actifs, ${g.pending} en attente"><i style="width:${(g.active / max) * 100}%"></i><i class="is-pending" style="width:${(g.pending / max) * 100}%"></i></span></td>
-          </tr>`).join('')}</tbody>
-        </table><p>Cliquez sur une ville pour voir ses candidats. Barre verte : actifs ; dorée : en attente.</p></div>` : '<p class="amb-empty">Aucune candidature pour le moment.</p>'}`;
-
-      $$('[data-go]', pane).forEach((b) => b.addEventListener('click', () => renderMain(b.dataset.go)));
-      $$('[data-city]', pane).forEach((b) => b.addEventListener('click', () => {
-        Object.assign(query, { ville: b.dataset.city, text: '', produit: '' });
-        const g = cities.find((x) => x.key === b.dataset.city);
-        renderMain('candidates');
-        if (g && !g.pending && g.active) renderCandidates($('#admin-pane'), 'approved');
-      }));
-    } catch (ex) { pane.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`; }
+      view.renderDashboard(box, {
+        ...common,
+        cities,
+        monthLabel: periodLabel(month),
+        monthTotal: fcfa(data.comms.filter((c) => c.period === month && c.statut !== 'cancelled').reduce((t, c) => t + (Number(c.montant) || 0), 0)),
+        onCandidates: () => renderMain('candidates'),
+        onAccounts: (stage) => { Object.assign(accountsFilter, { text: '', stage, reminder: '' }); renderMain('accounts'); },
+        onCity: (key) => {
+          Object.assign(query, { ville: key, text: '', produit: '' });
+          const g = cities.find((x) => x.key === key);
+          renderMain('candidates');
+          if (g && !g.pending && g.active) renderCandidates($('#admin-pane'), 'approved');
+        }
+      });
+    } catch (ex) {
+      console.error('[tableau de bord]', ex);
+      if (box.isConnected) box.innerHTML = `<p class="form-error">${esc(errText(ex))}</p>`;
+    }
   }
 
   /* ── E-mails envoyés (journal tenu par le Worker) ── */
   const EMAIL_TYPES = { alert: 'Alerte équipe : candidature', contact: 'Alerte équipe : message du site', reminder: 'Relance candidature', verify: 'Confirmation d’adresse', ack: 'Candidature reçue', approved: 'Candidature validée', rejected: 'Candidature refusée', linkUpdate: 'Nouveau lien ambassadeur', reset: 'Mot de passe' };
-  const dateTimeFr = (t) => (t ? new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+  const dateTimeFr = (t) => (t ? new Date(t).toLocaleString('fr-FR', { timeZone: 'Africa/Porto-Novo', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
   async function renderEmails(pane) {
     /* Conteneur propre à cet affichage : si l'admin change d'onglet pendant le
@@ -905,7 +911,7 @@ if (PAGE === 'admin') {
     for (const p of list) {
       lines.push([p.nom, STATE_LABEL[p.status] || p.status, p.code || '', p.whatsapp, p.email, cityLabel(p.ville), p.quartier, p.profession || p.profil || '',
         (p.reseau || []).join(', '), (p.produits || []).join(', '), (p.produitsFuturs || []).join(', '), p.annuaire === false ? 'Non' : 'Oui',
-        Number(p.clicks) || 0, dateFr(p.createdAt), p.motivation || ''].map(csvCell).join(';'));
+        Number(p.clicks) || 0, dateTimeFr(createdMs(p)), p.motivation || ''].map(csvCell).join(';'));
     }
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -919,7 +925,7 @@ if (PAGE === 'admin') {
     const manage = ['approved', 'suspended', 'removed'].includes(p.status);
     return `<li class="amb-person">
       <div class="amb-person__head">
-        <div><strong>${esc(p.nom)}</strong><span>${esc(p.ville)}${p.quartier ? ' · ' + esc(p.quartier) : ''} · ${esc(p.profession || p.profil || '—')} · envoyée le ${esc(dateFr(p.createdAt))}</span></div>
+        <div><strong>${esc(p.nom)}</strong><span>${esc(p.ville)}${p.quartier ? ' · ' + esc(p.quartier) : ''} · ${esc(p.profession || p.profil || '—')} · envoyée le ${esc(dateTimeFr(createdMs(p)))}</span></div>
         ${p.code ? `<code>${esc(p.code)}</code>` : ''}
         <em class="amb-state ${STATE_CLS[p.status] || ''}">${esc(STATE_LABEL[p.status] || p.status)}</em>
       </div>
@@ -1009,6 +1015,7 @@ if (PAGE === 'admin') {
 
   /* Suppression définitive : fiche, restaurants, gains, versements et accès de connexion. */
   async function deleteAccount(p, pane, filter) {
+    extras = null;
     const typed = prompt(`Supprimer DÉFINITIVEMENT le compte de ${p.nom} ?\n\nSa fiche, ses restaurants, ses commissions, ses versements et son accès de connexion seront effacés. Son lien cessera de fonctionner. Cette action est irréversible.\n\nTapez SUPPRIMER pour confirmer.`);
     if (typed === null) return;
     if (typed.trim().toUpperCase() !== 'SUPPRIMER') return alert('Suppression annulée : le mot de confirmation est incorrect.');
